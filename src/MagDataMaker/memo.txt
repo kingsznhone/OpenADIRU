@@ -1,0 +1,20 @@
+1. goto world magnetic model from https://www.ncei.noaa.gov/products/world-magnetic-model -> map -> Maps and ESRI Shapefiles of all components and blackout zones (2020–2025)
+2. download WMM_2023_DI_shape_geographic.zip 
+   load D_2023.* to QGIS
+3. download WMM2020-2025_BoZ_Shapefile.zip
+   load BOZ_2023.* to QGIS
+4.Use Arcgis pro, Create map. import shp data.
+5.创建布局，添加经纬度网
+6.将经纬网转换为要素
+7.对经纬网进行unsplit line取消线分割
+8.对unsplit line求解intersection
+9.删除一半的点
+10.将intersection多部件至单部件
+11.对磁力线使用地形转栅格
+12.使用多值提取至点，将磁力数据添加到点要素
+13.点要素空间连接到BOZ，目标要素为点层，连接要素为BOZ
+14.导出点要素到新的要素，添加XY坐标到新的点要素
+15.导出点要素到excel
+16.经纬度排序，经纬度舍入小数点
+
+
