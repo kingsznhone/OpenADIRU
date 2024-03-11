@@ -1,5 +1,5 @@
 ﻿#include "ADC.h"
-#include <cmath>
+#include "math.h"
 
 // https://aviation.stackexchange.com/questions/26036/how-can-true-altitude-be-calculated-from-pressure-altitude-temperature-and-alti
 // https://www.mide.com/air-pressure-at-altitude-calculator
@@ -101,9 +101,9 @@ double solve_rayleigh_equation(double ambient_pressure, double total_pressure)
     int iterations = 0;
     double mach = sqrt((pow(((impact_pressure / ambient_pressure) + 1), 2.0 / 7.0) - 1) * 5);
     while (iterations < RAYLEIGH_EQUATION_MAX_ITER) {
-        double fx = b * sqrt(a * (1 - 1 / (pow(7, 2.5) * pow(mach, 4) * abs(mach)))) - mach;
-        double fxdx = (5 * a * b) / (2 * pow(7.0, 2.5) * pow(mach, 5.0) * sqrt(a * (1 - 1 / (pow(7.0, 2.5) * pow(mach, 4.0) * abs(mach)))) * abs(mach)) - 1;
-        if (abs(fx) < RAYLEIGH_EQUATION_TOL) {
+        double fx = b * sqrt(a * (1 - 1 / (pow(7, 2.5) * pow(mach, 4) * fabs(mach)))) - mach;
+        double fxdx = (5 * a * b) / (2 * pow(7.0, 2.5) * pow(mach, 5.0) * sqrt(a * (1 - 1 / (pow(7.0, 2.5) * pow(mach, 4.0) * fabs(mach)))) * fabs(mach)) - 1;
+        if (fabs(fx) < RAYLEIGH_EQUATION_TOL) {
             return mach;
         }
         mach = mach - fx / fxdx;

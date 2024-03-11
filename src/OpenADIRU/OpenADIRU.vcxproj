@@ -106,6 +106,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
       <LanguageStandard>stdcpp20</LanguageStandard>
+      <FloatingPointModel>Strict</FloatingPointModel>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -130,15 +131,17 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="ADC.Cpp" />
+    <ClCompile Include="ADC.cpp" />
     <ClCompile Include="converter.cpp" />
     <ClCompile Include="IRU.cpp" />
+    <ClCompile Include="vincenty.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ADC.h" />
     <ClInclude Include="converter.h" />
     <ClInclude Include="IRU.h" />
     <ClInclude Include="magnetic_data.h" />
+    <ClInclude Include="vincenty.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

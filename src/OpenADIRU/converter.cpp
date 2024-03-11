@@ -1,4 +1,5 @@
 ﻿#include "converter.h"
+#include "math.h"
 
 double mps_to_knots(double mps)
 {
@@ -49,4 +50,12 @@ double hPa_to_inHg(double hPa, double OAT)
     double convertion_factor = -0.610897436 * OAT + 3386.38;
     double inHg = hPa * 100 / convertion_factor;
     return inHg;
+}
+
+double ToRadians(double degrees) {
+    return degrees * (PI / 180);
+}
+
+double ToDegrees(double radians) {
+    return (radians * 180) / PI;
 }

@@ -15,13 +15,16 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="ADC.Cpp">
+    <ClCompile Include="ADC.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="converter.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="IRU.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="vincenty.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
   </ItemGroup>
@@ -36,6 +39,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="IRU.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="vincenty.h">
       <Filter>头文件</Filter>
     </ClInclude>
   </ItemGroup>

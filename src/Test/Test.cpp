@@ -3,6 +3,9 @@
 #include "../OpenADIRU/ADC.h"
 #include "../OpenADIRU/converter.h"
 #include "../OpenADIRU/IRU.h"
+#include "../OpenADIRU/vincenty.h"
+#include <iostream>
+#include <iomanip>
 using namespace std;
 using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
@@ -46,5 +49,41 @@ namespace Test
 		}
 
 		
+	};
+	TEST_CLASS(vincenty) {
+	public:
+        TEST_METHOD(direct) {
+            double lat = 45.668;
+            double lon = 105.885;
+            double distance = 2000000;
+            double Azimuth = 45;
+
+            double lon2 = VincentyDirLon(lat, lon, Azimuth, distance);
+            double lat2 = VincentyDirLat(lat, lon, Azimuth, distance);
+            double Azimuth2 = VincentyDirRevAzimuth(lat, lon, Azimuth, distance, true);
+
+            std::ostringstream message;
+            message << "latitude: " << lat2 << endl;
+            message << "Longitude: " << lon2 << endl;
+            message << "RevAzimuth: " << Azimuth2 << endl;
+            Logger::WriteMessage(message.str().c_str());
+        }
+        TEST_METHOD(inverse) {
+            double lat1 = 43.76667;
+            double lon1 = 87.68333;
+            double lat2 = 30.66667;
+            double lon2 = 104.06667;
+
+            double distance = VincentyInvDistance(lat1, lon1, lat2, lon2);
+            double fwd_azimuth = VincentyInvFwdAzimuth(lat1, lon1, lat2, lon2);
+            double rev_azimuth = VincentyInvRevAzimuth(lat1, lon1, lat2, lon2,true);
+
+            std::ostringstream message;
+            message << "Distance: " << distance << endl;
+            message << "Forward: " << fwd_azimuth << endl;
+            message << "Reverse: " << rev_azimuth << endl;
+            Logger::WriteMessage(message.str().c_str());
+        }
+    
 	};
 }
