@@ -27,6 +27,9 @@
     <ClCompile Include="vincenty.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="magnetic_data.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="ADC.h">

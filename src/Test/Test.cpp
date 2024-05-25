@@ -29,10 +29,11 @@ namespace Test
 	{
 	public:
 		TEST_METHOD(SpeedTest) {
-			double mach = get_mach_number(26098, 38350);
-			double cas = get_calibrated_airspeed(26098,38350);
-			double eas = get_equivalent_airspeed(mach, 26098);
+			double mach = get_mach_number(30000, 70000);
+			double cas = get_calibrated_airspeed(30000, 70000);
+			double eas = get_equivalent_airspeed(mach, 70000);
 			double tas = get_true_airspeed(mach, 245.15);
+
 			std::ostringstream message;
 			message << "MACH: " << mach << endl;
 			message << "CAS: " << mps_to_knots(cas)<< " kt" << endl;

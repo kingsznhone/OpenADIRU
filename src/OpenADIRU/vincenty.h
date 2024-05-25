@@ -14,7 +14,6 @@
 ///
 ///===--------------------------------------------------------------------------===//
 
-
 #pragma once
 
 #include "math.h"
@@ -49,110 +48,106 @@ struct InverseParams {
 };
 
 extern "C" {
+    /// <summary>
+    /// Calculates geodesic latitude (in degrees) based on one point, bearing (in degrees) and distance (in m)
+    /// using Vincenty's direct formula for ellipsoids
+    /// </summary>
+    /// <param name="lat"></param>
+    /// <param name="lon"></param>
+    /// <param name="azimuth"></param>
+    /// <param name="distance"></param>
+    /// <returns></returns>
+    double VincentyDirLat(double lat, double lon, double azimuth, double distance);
 
+    /// <summary>
+    ///  Calculates geodesic longitude (in degrees) based on one point, bearing (in degrees) and distance (in m)
+    /// using Vincenty's direct formula for ellipsoids.
+    /// </summary>
+    /// <param name="lat"></param>
+    /// <param name="lon"></param>
+    /// <param name="azimuth"></param>
+    /// <param name="distance"></param>
+    /// <returns></returns>
+    double VincentyDirLon(double lat, double lon, double azimuth, double distance);
 
-/// <summary>
-/// Calculates geodesic latitude (in degrees) based on one point, bearing (in degrees) and distance (in m) 
-/// using Vincenty's direct formula for ellipsoids
-/// </summary>
-/// <param name="lat"></param>
-/// <param name="lon"></param>
-/// <param name="azimuth"></param>
-/// <param name="distance"></param>
-/// <returns></returns>
-double VincentyDirLat(double lat, double lon, double azimuth, double distance);
+    /// <summary>
+    /// Calculates geodesic reverse azimuth (in degrees) based on one point, bearing (in degrees) and distance (in m)
+    /// using Vincenty's direct formula for ellipsoids.
+    /// </summary>
+    /// <param name="lat"></param>
+    /// <param name="lon"></param>
+    /// <param name="azimuth"></param>
+    /// <param name="distance"></param>
+    /// <param name="returnAzimuth"></param>
+    /// <returns></returns>
+    double VincentyDirRevAzimuth(double lat, double lon, double azimuth, double distance, bool returnAzimuth);
 
-/// <summary>
-///  Calculates geodesic longitude (in degrees) based on one point, bearing (in degrees) and distance (in m) 
-/// using Vincenty's direct formula for ellipsoids.
-/// </summary>
-/// <param name="lat"></param>
-/// <param name="lon"></param>
-/// <param name="azimuth"></param>
-/// <param name="distance"></param>
-/// <returns></returns>
-double VincentyDirLon(double lat, double lon, double azimuth, double distance);
+    struct DirectParams VincentyDir(double lat, double lon, double azimuth, double distance);
 
-/// <summary>
-/// Calculates geodesic reverse azimuth (in degrees) based on one point, bearing (in degrees) and distance (in m) 
-/// using Vincenty's direct formula for ellipsoids.
-/// </summary>
-/// <param name="lat"></param>
-/// <param name="lon"></param>
-/// <param name="azimuth"></param>
-/// <param name="distance"></param>
-/// <param name="returnAzimuth"></param>
-/// <returns></returns>
-double VincentyDirRevAzimuth(double lat, double lon, double azimuth, double distance, bool returnAzimuth);
+    /// <summary>
+    /// Calculates geodesic distance (in m) between two points specified by latitude/longitude (in numeric degrees)
+    /// using Vincenty's inverse formula for ellipsoids.
+    /// </summary>
+    /// <param name="lat1"></param>
+    /// <param name="lon1"></param>
+    /// <param name="lat2"></param>
+    /// <param name="lon2"></param>
+    /// <returns></returns>
+    double VincentyInvDistance(double lat1, double lon1, double lat2, double lon2);
 
-struct DirectParams VincentyDir(double lat, double lon, double azimuth, double distance);
+    /// <summary>
+    /// Calculates geodesic azimuth (in degrees) between two points specified by latitude/longitude (in numeric degrees)
+    /// using Vincenty's inverse formula for ellipsoids.
+    /// </summary>
+    /// <param name="lat1"></param>
+    /// <param name="lon1"></param>
+    /// <param name="lat2"></param>
+    /// <param name="lon2"></param>
+    /// <returns></returns>
+    double VincentyInvFwdAzimuth(double lat1, double lon1, double lat2, double lon2);
 
-/// <summary>
-/// Calculates geodesic distance (in m) between two points specified by latitude/longitude (in numeric degrees) 
-/// using Vincenty's inverse formula for ellipsoids.
-/// </summary>
-/// <param name="lat1"></param>
-/// <param name="lon1"></param>
-/// <param name="lat2"></param>
-/// <param name="lon2"></param>
-/// <returns></returns>
-double VincentyInvDistance(double lat1, double lon1, double lat2, double lon2);
+    /// <summary>
+    /// Calculates geodesic reverse azimuth (in degrees) between two points specified by latitude/longitude (in numeric degrees)
+    /// using Vincenty's inverse formula for ellipsoids.
+    /// </summary>
+    /// <param name="lat1"></param>
+    /// <param name="lon1"></param>
+    /// <param name="lat2"></param>
+    /// <param name="lon2"></param>
+    /// <param name="returnAzimuth"></param>
+    /// <returns></returns>
+    double VincentyInvRevAzimuth(double lat1, double lon1, double lat2, double lon2, bool returnAzimuth);
 
-/// <summary>
-/// Calculates geodesic azimuth (in degrees) between two points specified by latitude/longitude (in numeric degrees) 
-/// using Vincenty's inverse formula for ellipsoids.
-/// </summary>
-/// <param name="lat1"></param>
-/// <param name="lon1"></param>
-/// <param name="lat2"></param>
-/// <param name="lon2"></param>
-/// <returns></returns>
-double VincentyInvFwdAzimuth(double lat1, double lon1, double lat2, double lon2);
+    struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double lon2);
 
-/// <summary>
-/// Calculates geodesic reverse azimuth (in degrees) between two points specified by latitude/longitude (in numeric degrees) 
-/// using Vincenty's inverse formula for ellipsoids.
-/// </summary>
-/// <param name="lat1"></param>
-/// <param name="lon1"></param>
-/// <param name="lat2"></param>
-/// <param name="lon2"></param>
-/// <param name="returnAzimuth"></param>
-/// <returns></returns>
-double VincentyInvRevAzimuth(double lat1, double lon1, double lat2, double lon2, bool returnAzimuth);
+    double modulo_double(double dividend, double divisor, bool sameSignAsDivisor);
 
-struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double lon2);
+    /// <summary>
+    /// Get Sign of value;
+    /// </summary>
+    /// <param name="val"></param>
+    /// <returns></returns>
+    int get_sign(double val);
 
-double modulo_double(double dividend, double divisor, bool sameSignAsDivisor);
+    /// <summary>
+    /// Normalizes latitude to -90..+90 range
+    /// </summary>
+    /// <param name="lat"></param>
+    /// <returns></returns>
+    double normalize_latitude(double lat);
 
-/// <summary>
-/// Get Sign of value;
-/// </summary>
-/// <param name="val"></param>
-/// <returns></returns>
-int get_sign(double val);
+    /// <summary>
+    /// Normalizes longitude to -180..+180 range
+    /// </summary>
+    /// <param name="lon"></param>
+    /// <returns></returns>
+    double normalize_longitude(double lon);
 
-/// <summary>
-/// Normalizes latitude to -90..+90 range
-/// </summary>
-/// <param name="lat"></param>
-/// <returns></returns>
-double normalize_latitude(double lat);
-
-/// <summary>
-/// Normalizes longitude to -180..+180 range
-/// </summary>
-/// <param name="lon"></param>
-/// <returns></returns>
-double normalize_longitude(double lon);
-
-/// <summary>
-/// Normalizes azimuth to 0..360 range. Note: by default input and return values have the same sign. To obtain only positive values pass positiveOnly = true
-/// </summary>
-/// <param name="azimuth"></param>
-/// <param name="positiveOnly"></param>
-/// <returns></returns>
-double normalize_azimuth(double azimuth, bool positiveOnly);
-
-
+    /// <summary>
+    /// Normalizes azimuth to 0..360 range. Note: by default input and return values have the same sign. To obtain only positive values pass positiveOnly = true
+    /// </summary>
+    /// <param name="azimuth"></param>
+    /// <param name="positiveOnly"></param>
+    /// <returns></returns>
+    double normalize_azimuth(double azimuth, bool positiveOnly);
 }

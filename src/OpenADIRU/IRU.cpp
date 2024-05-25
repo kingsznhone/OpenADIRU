@@ -1,5 +1,4 @@
 #include "IRU.h"
-
 double LONGITUDE_INERTIAL;
 double LONGITUDE_GPS;
 double LATITUDE_INERTIAL;
@@ -52,15 +51,15 @@ BLACKOUT_ZONE get_BOZ(double longitude, double latitude) {
 
     int index = (int)(xfloor + 361 * yfloor);
     // left bottom
-    struct magnetic_point q11 = magnetic_data[index];
+    magnetic_point q11 = magnetic_data[index];
     // right bottom
-    struct magnetic_point q21 = magnetic_data[index + 1];
+    magnetic_point q21 = magnetic_data[index + 1];
 
     index = (int)(xfloor + 361 * (yfloor + 1));
     // left top
-    struct magnetic_point q12 = magnetic_data[index];
+    magnetic_point q12 = magnetic_data[index];
     // right top
-    struct magnetic_point q22 = magnetic_data[index + 1];
+    magnetic_point q22 = magnetic_data[index + 1];
 
     if (q11.boz == UNRELIABLE || q21.boz == UNRELIABLE || q12.boz == UNRELIABLE || q22.boz == UNRELIABLE) {
         return UNRELIABLE;
@@ -82,15 +81,15 @@ double get_magnetic_offset(double longitude, double latitude)
 
     int index = (int)(xfloor + 361 * yfloor);
     // left bottom
-    struct magnetic_point q11 = magnetic_data[index];
+    magnetic_point q11 = magnetic_data[index];
     // right bottom
-    struct magnetic_point q21 = magnetic_data[index + 1];
+    magnetic_point q21 = magnetic_data[index + 1];
 
     index = (int)(xfloor + 361 * (yfloor + 1));
     // left top
-    struct magnetic_point q12 = magnetic_data[index];
+    magnetic_point q12 = magnetic_data[index];
     // right top
-    struct magnetic_point q22 = magnetic_data[index + 1];
+    magnetic_point q22 = magnetic_data[index + 1];
 
     // Bilinear Interpolation
     double interpolated = (1 - dx) * (1 - dy) * q11.contour +

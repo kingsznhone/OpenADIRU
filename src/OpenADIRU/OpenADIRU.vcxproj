@@ -134,6 +134,7 @@
     <ClCompile Include="ADC.cpp" />
     <ClCompile Include="converter.cpp" />
     <ClCompile Include="IRU.cpp" />
+    <ClCompile Include="magnetic_data.cpp" />
     <ClCompile Include="vincenty.cpp" />
   </ItemGroup>
   <ItemGroup>

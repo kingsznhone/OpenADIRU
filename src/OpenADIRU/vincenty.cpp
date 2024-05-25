@@ -16,7 +16,7 @@ double VincentyDirLat(double lat, double lon, double azimuth, double distance) {
     p = VincentyDir(lat, lon, azimuth, distance);
 
     double x = p.sinU1 * p.sinSigma - p.cosU1 * p.cosSigma * p.cosAlpha1;
-    double phi2 = atan2(p.sinU1 * p.cosSigma + p.cosU1 * p.sinSigma * p.cosAlpha1, (1.0 - f) * sqrt(pow(p.sinAlpha,2) + pow(x,2)));
+    double phi2 = atan2(p.sinU1 * p.cosSigma + p.cosU1 * p.sinSigma * p.cosAlpha1, (1.0 - f) * sqrt(pow(p.sinAlpha, 2) + pow(x, 2)));
 
     return ToDegrees(phi2);
 }
@@ -27,7 +27,7 @@ double VincentyDirLon(double lat, double lon, double azimuth, double distance) {
 
     double lambda = atan2(p.sinSigma * p.sinAlpha1, p.cosU1 * p.cosSigma - p.sinU1 * p.sinSigma * p.cosAlpha1);
     double C = f / 16.0 * p.cosSqAlpha * (4.0 + f * (4.0 - 3.0 * p.cosSqAlpha));
-    double fix1 = p.cos2sigmaM + C * p.cosSigma * (-1.0 + 2.0 * pow(p.cos2sigmaM ,2));
+    double fix1 = p.cos2sigmaM + C * p.cosSigma * (-1.0 + 2.0 * pow(p.cos2sigmaM, 2));
     double L = lambda - (1.0 - C) * f * p.sinAlpha * (p.sigma + C * p.sinSigma * fix1);
 
     double lambda2 = p.lambda1 + L;
@@ -70,12 +70,12 @@ struct DirectParams VincentyDir(double lat, double lon, double azimuth, double d
     p.cosAlpha1 = cos(alpha1);
 
     double tanU1 = (1.0 - f) * tan(phi1);
-    p.cosU1 = 1.0 / sqrt(1.0 +pow( tanU1 ,2));
+    p.cosU1 = 1.0 / sqrt(1.0 + pow(tanU1, 2));
     p.sinU1 = tanU1 * p.cosU1;
     double sigma1 = atan2(tanU1, p.cosAlpha1); // sigma1 = angular distance on the sphere from the equator to P1
     p.sinAlpha = p.cosU1 * p.sinAlpha1; // Alpha = azimuth of the geodesic at the equator
-    p.cosSqAlpha = 1.0 - pow(p.sinAlpha,2);
-    fix1 = pow(low_a,2) - pow(low_b,2);
+    p.cosSqAlpha = 1.0 - pow(p.sinAlpha, 2);
+    fix1 = pow(low_a, 2) - pow(low_b, 2);
     double uSq = p.cosSqAlpha * fix1 / pow(low_b, 2);
     fix1 = -768.0 + uSq * (320.0 - 175.0 * uSq);
     double A = 1 + uSq / 16384.0 * (4096.0 + uSq * fix1);
@@ -90,8 +90,8 @@ struct DirectParams VincentyDir(double lat, double lon, double azimuth, double d
         p.cos2sigmaM = cos(2.0 * sigma1 + p.sigma); // sigmaM = angular distance on the sphere from the equator to the midpoint of the line
         p.sinSigma = sin(p.sigma);
         p.cosSigma = cos(p.sigma);
-        fix1 = (-1.0 + 2.0 * pow(p.cos2sigmaM,2));
-        fix2 = (-3.0 + 4.0 * pow(p.sinSigma,2)) * (-3.0 + 4.0 * pow( p.cos2sigmaM,2));
+        fix1 = (-1.0 + 2.0 * pow(p.cos2sigmaM, 2));
+        fix2 = (-3.0 + 4.0 * pow(p.sinSigma, 2)) * (-3.0 + 4.0 * pow(p.cos2sigmaM, 2));
         deltaSigma = B * p.sinSigma * (p.cos2sigmaM + B / 4.0 * (p.cosSigma * fix1 - B / 6.0 * p.cos2sigmaM * fix2));
         sigma2 = p.sigma;
         p.sigma = s / (low_b * A) + deltaSigma;
@@ -160,13 +160,12 @@ double VincentyInvRevAzimuth(double lat1, double lon1, double lat2, double lon2,
         normalized_rev_azimuth = normalize_azimuth(ToDegrees(revAz), true);
     }
     return normalized_rev_azimuth;
-
 }
 
 struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double lon2) {
     InverseParams p;
     double sinSigma;
-    double cosSigma; 
+    double cosSigma;
     double sinAlpha;
     double cosSqAlpha;
     double cos2sigmaM;
@@ -176,9 +175,7 @@ struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double l
     double fix2, fix1; //temp variable to prevent "formula too complex.." error
     int iterationCount = 0;
 
-
     double iterationCheck;
-    
 
     lat1 = ToRadians(lat1);
     lat2 = ToRadians(lat2);
@@ -186,11 +183,11 @@ struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double l
     double L = ToRadians(lon2 - lon1);//L = difference in longitude, U = reduced latitude, defined by tan U=(1-f)*Tan(lat)
 
     double tanU1 = (1.0 - f) * tan(lat1);
-    p.cosU1 = 1.0 / sqrt(1.0 + pow(tanU1,2));
+    p.cosU1 = 1.0 / sqrt(1.0 + pow(tanU1, 2));
     p.sinU1 = tanU1 * p.cosU1;
 
     double tanU2 = (1.0 - f) * tan(lat2);
-    p.cosU2 = 1.0 / sqrt(1.0 + pow(tanU2,2));
+    p.cosU2 = 1.0 / sqrt(1.0 + pow(tanU2, 2));
     p.sinU2 = tanU2 * p.cosU2;
 
     bool antipodal = fabs(L) > PI / 2.0 || fabs(lat2 - lat1) > PI / 2;
@@ -211,7 +208,7 @@ struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double l
         cosSigma = p.sinU1 * p.sinU2 + p.cosU1 * p.cosU2 * p.cosLambda;
         p.sigma = atan2(sinSigma, cosSigma);
         sinAlpha = p.cosU1 * p.cosU2 * p.sinLambda / sinSigma;
-        cosSqAlpha = 1 - pow(sinAlpha,2);
+        cosSqAlpha = 1 - pow(sinAlpha, 2);
 
         if (cosSqAlpha != 0) {
             cos2sigmaM = cosSigma - 2 * p.sinU1 * p.sinU2 / cosSqAlpha;

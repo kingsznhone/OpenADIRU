@@ -29,9 +29,9 @@ namespace MagDataMaker
 
         static void WriteHeader(List<MagneticPoint> data)
         {
-            var headerfile =new StreamWriter("./magnetic_data.h");
+            var headerfile =new StreamWriter("./magnetic_data.cpp");
 
-            string prefix = "enum BLACKOUT_ZONE {\r\n    NORMAL,\r\n    CAUTION,\r\n    UNRELIABLE\r\n};\r\n\r\nstruct magnetic_point {\r\n    double longitude;\r\n    double latitude;\r\n    double contour;\r\n    enum BLACKOUT_ZONE boz;\r\n};\r\n\r\n";
+            string prefix = "#include \"magnetic_data.h\"\r\n\r\n";
             headerfile.Write(prefix);
 
             var datastring = string.Join(",\r\n        ", data.Select(x => x.ToString()));

@@ -33,27 +33,27 @@ extern "C" {
     /// <param name="longitude">in degree</param>
     /// <param name="latitude">in degree</param>
     /// <param name="magnetic_heading">in degree</param>
-void initialize_IRU(double longitude, double latitude, double magnetic_heading);
+    void initialize_IRU(double longitude, double latitude, double magnetic_heading);
 
-/// <summary>
-/// Calculate True heading using World Magnetic Model 2023
-/// </summary>
-/// <param name="longitude">in degree</param>
-/// <param name="latitude">in degree</param>
-/// <param name="magnetic_heading">in degree</param>
-double get_true_heading(double longitude, double latitude, double magnetic_heading);
+    /// <summary>
+    /// Calculate True heading using World Magnetic Model 2023
+    /// </summary>
+    /// <param name="longitude">in degree</param>
+    /// <param name="latitude">in degree</param>
+    /// <param name="magnetic_heading">in degree</param>
+    double get_true_heading(double longitude, double latitude, double magnetic_heading);
 
-/// <summary>
-/// Get blackout zone of WMM
-/// </summary>
-/// <param name="longitude">in degree</param>
-/// <param name="latitude">in degree</param>
-/// <returns>Blackout zone enum</returns>
-BLACKOUT_ZONE get_BOZ(double longitude, double latitude);
+    /// <summary>
+    /// Get blackout zone of WMM
+    /// </summary>
+    /// <param name="longitude">in degree</param>
+    /// <param name="latitude">in degree</param>
+    /// <returns>Blackout zone enum</returns>
+    //BLACKOUT_ZONE get_BOZ(double longitude, double latitude);
 
-double get_magnetic_offset(double longitude, double latitude);
+    double get_magnetic_offset(double longitude, double latitude);
 
-void update_inertial(double accel_x, double accel_y, double accel_z);
+    void update_inertial(double accel_x, double accel_y, double accel_z);
 
-void update_GPS_location(double longitude, double latitude);
+    void update_GPS_location(double longitude, double latitude);
 }
