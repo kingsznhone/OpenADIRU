@@ -79,7 +79,7 @@ extern "C" {
     double get_true_airspeed(double mach, double TAT);
 
     /// <summary>
-    /// Calculate ture airspeed  by given mach and static pressure.
+    /// Calculate equivalent airspeed  by given mach and static pressure.
     /// </summary>
     /// <param name="mach"></param>
     /// <param name="ambient_pressure">in pascal</param>

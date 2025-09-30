@@ -29,16 +29,19 @@ namespace Test
 	{
 	public:
 		TEST_METHOD(SpeedTest) {
-			double mach = get_mach_number(30000, 70000);
-			double cas = get_calibrated_airspeed(30000, 70000);
-			double eas = get_equivalent_airspeed(mach, 70000);
+            double ambient_pressure = 30000;
+            double total_pressure = 230000;
+			double mach = get_mach_number(ambient_pressure, total_pressure);
+			double cas = get_calibrated_airspeed(ambient_pressure, total_pressure);
+			double eas = get_equivalent_airspeed(mach, ambient_pressure);
 			double tas = get_true_airspeed(mach, 245.15);
-
+            double sonic_speed = get_sonic_speed(313.15);
 			std::ostringstream message;
 			message << "MACH: " << mach << endl;
 			message << "CAS: " << mps_to_knots(cas)<< " kt" << endl;
 			message << "EAS: " << mps_to_knots(eas) << " kt" << endl;
 			message << "TAS: " << mps_to_knots(tas) << " kt" << endl;
+            message << "Speed of sound: " << sonic_speed << " m/s" << endl;
 			Logger::WriteMessage(message.str().c_str());
 		}
 

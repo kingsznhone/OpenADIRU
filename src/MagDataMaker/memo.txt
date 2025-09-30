@@ -3,7 +3,7 @@
    load D_2023.* to QGIS
 3. download WMM2020-2025_BoZ_Shapefile.zip
    load BOZ_2023.* to QGIS
-4.Use Arcgis pro, Create map. import shp data.
+4.Arcgis pro, Create map. import shp data.
 5.创建布局，添加经纬度网
 6.将经纬网转换为要素
 7.对经纬网进行unsplit line取消线分割
