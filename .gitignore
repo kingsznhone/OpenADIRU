@@ -396,3 +396,9 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
+
+# CMake & VS Code build artifacts
+build/
+out/
+CMakeUserPresets.json
+compile_commands.json
