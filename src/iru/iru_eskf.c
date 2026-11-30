@@ -29,10 +29,9 @@ void iru_eskf_propagate_covariance(IRU_Context *ctx,
                                    const double omega_en_n[3],
                                    double rm, double rn, double g,
                                    double dt) {
-    double F[IRU_ESKF_DIM][IRU_ESKF_DIM];
+    double F[IRU_ESKF_DIM][IRU_ESKF_DIM] = {};
     double Phi[IRU_ESKF_DIM][IRU_ESKF_DIM];
     double tmp[IRU_ESKF_DIM][IRU_ESKF_DIM];
-    memset(F, 0, sizeof(F));
 
     double rm_h = rm + ctx->alt_m;
     double rn_h = rn + ctx->alt_m;

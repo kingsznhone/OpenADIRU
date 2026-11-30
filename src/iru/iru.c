@@ -1,17 +1,8 @@
-//===-- src/iru/iru.c - IRU lifecycle, aiding & output API ------*- C17 -*-===//
-//
-// Part of the OpenADIRU Project, under the GPLv3
-// See https://www.gnu.org/licenses/gpl-3.0.en.html#license-text for license information.
-//
-//===----------------------------------------------------------------------===//
+//===-- src/iru/iru.c - IRU lifecycle, aiding & output API ------*- C23 -*-===//
 
 #include "iru_internal.h"
 #include <math.h>
 #include <string.h>
-
-/* -------------------------------------------------------------------------- */
-/* WMM declination & heading helpers                                          */
-/* -------------------------------------------------------------------------- */
 
 static double wmm_declination(const WMM_Model *model,
                               double longitude_deg,
@@ -19,28 +10,28 @@ static double wmm_declination(const WMM_Model *model,
                               double alt_m,
                               double decimal_year,
                               enum BLACKOUT_ZONE *boz_out) {
-    WMM_Result res;
+    WMM_Result res = {};
     if (wmm_compute(model, latitude_deg, longitude_deg, alt_m, decimal_year, &res) != WMM_OK) {
-        if (boz_out) *boz_out = UNRELIABLE;
+        if (boz_out != nullptr) *boz_out = UNRELIABLE;
         return 0.0;
     }
-    if (boz_out) *boz_out = res.boz;
+    if (boz_out != nullptr) *boz_out = res.boz;
     return res.declination_deg;
 }
 
 enum BLACKOUT_ZONE iru_get_boz(double longitude_deg, double latitude_deg) {
     enum BLACKOUT_ZONE boz = NORMAL;
-    (void)wmm_declination(NULL, longitude_deg, latitude_deg, 0.0, 2025.0, &boz);
+    (void)wmm_declination(nullptr, longitude_deg, latitude_deg, 0.0, 2025.0, &boz);
     return boz;
 }
 
 double iru_get_magnetic_offset_ex(double longitude_deg, double latitude_deg,
                                   double alt_m, double decimal_year) {
-    return wmm_declination(NULL, longitude_deg, latitude_deg, alt_m, decimal_year, NULL);
+    return wmm_declination(nullptr, longitude_deg, latitude_deg, alt_m, decimal_year, nullptr);
 }
 
 double iru_get_magnetic_offset(double longitude_deg, double latitude_deg) {
-    return wmm_declination(NULL, longitude_deg, latitude_deg, 0.0, 2025.0, NULL);
+    return wmm_declination(nullptr, longitude_deg, latitude_deg, 0.0, 2025.0, nullptr);
 }
 
 double iru_get_true_heading(double longitude_deg, double latitude_deg, double magnetic_heading_deg) {
@@ -53,80 +44,68 @@ double iru_get_magnetic_heading(double longitude_deg, double latitude_deg, doubl
     return geo_wrap_deg_360(true_heading_deg - variation);
 }
 
-/* -------------------------------------------------------------------------- */
-/* Presets & initialization                                                   */
-/* -------------------------------------------------------------------------- */
-
 void iru_config_default_rlg(IRU_Config *cfg) {
-    if (!cfg) return;
-    memset(cfg, 0, sizeof(*cfg));
-
-    cfg->gyro_noise_rad_s_sqrthz    = 1.5e-6;
-    cfg->accel_noise_m_s2_sqrthz    = 5.0e-4;
-    cfg->gyro_bias_rw_rad_s2_sqrthz = 1.0e-8;
-    cfg->accel_bias_rw_m_s3_sqrthz  = 5.0e-6;
-
-    cfg->gyro_bias_tau_s  = 3600.0;
-    cfg->accel_bias_tau_s = 3600.0;
-
-    cfg->default_gnss_h_acc_m        = 2.5;
-    cfg->default_gnss_v_acc_m        = 4.0;
-    cfg->default_gnss_vel_acc_mps    = 0.15;
-    cfg->default_mag_heading_acc_deg = 3.0;
-
-    cfg->init_pos_h_sigma_m         = 5.0;
-    cfg->init_pos_v_sigma_m         = 8.0;
-    cfg->init_vel_sigma_mps         = 0.5;
-    cfg->init_tilt_sigma_deg        = 0.2;
-    cfg->init_heading_sigma_deg     = 1.0;
-    cfg->init_accel_bias_sigma_m_s2 = 5.0e-3;
-    cfg->init_gyro_bias_sigma_rad_s = 5.0e-6;
-
-    cfg->gnss_timeout_s        = 5.0;
-    cfg->innovation_gate_sigma = 0.0;
-    cfg->decimal_year          = 2025.0;
-    cfg->wmm_model             = NULL;
+    if (cfg == nullptr) return;
+    *cfg = (IRU_Config){
+        .gyro_noise_rad_s_sqrthz    = 1.5e-6,
+        .accel_noise_m_s2_sqrthz    = 5.0e-4,
+        .gyro_bias_rw_rad_s2_sqrthz = 1.0e-8,
+        .accel_bias_rw_m_s3_sqrthz  = 5.0e-6,
+        .gyro_bias_tau_s            = 3'600.0,
+        .accel_bias_tau_s           = 3'600.0,
+        .default_gnss_h_acc_m       = 2.5,
+        .default_gnss_v_acc_m       = 4.0,
+        .default_gnss_vel_acc_mps   = 0.15,
+        .default_mag_heading_acc_deg = 3.0,
+        .init_pos_h_sigma_m         = 5.0,
+        .init_pos_v_sigma_m         = 8.0,
+        .init_vel_sigma_mps         = 0.5,
+        .init_tilt_sigma_deg        = 0.2,
+        .init_heading_sigma_deg     = 1.0,
+        .init_accel_bias_sigma_m_s2 = 5.0e-3,
+        .init_gyro_bias_sigma_rad_s = 5.0e-6,
+        .gnss_timeout_s             = 5.0,
+        .innovation_gate_sigma      = 0.0,
+        .decimal_year               = 2025.0,
+        .wmm_model                  = nullptr
+    };
 }
 
 void iru_config_default_mems(IRU_Config *cfg) {
-    if (!cfg) return;
-    memset(cfg, 0, sizeof(*cfg));
-
-    cfg->gyro_noise_rad_s_sqrthz    = 1.5e-3;
-    cfg->accel_noise_m_s2_sqrthz    = 1.5e-2;
-    cfg->gyro_bias_rw_rad_s2_sqrthz = 1.0e-5;
-    cfg->accel_bias_rw_m_s3_sqrthz  = 5.0e-4;
-
-    cfg->gyro_bias_tau_s  = 600.0;
-    cfg->accel_bias_tau_s = 600.0;
-
-    cfg->default_gnss_h_acc_m        = 3.0;
-    cfg->default_gnss_v_acc_m        = 5.0;
-    cfg->default_gnss_vel_acc_mps    = 0.25;
-    cfg->default_mag_heading_acc_deg = 3.0;
-
-    cfg->init_pos_h_sigma_m         = 10.0;
-    cfg->init_pos_v_sigma_m         = 15.0;
-    cfg->init_vel_sigma_mps         = 1.0;
-    cfg->init_tilt_sigma_deg        = 2.0;
-    cfg->init_heading_sigma_deg     = 5.0;
-    cfg->init_accel_bias_sigma_m_s2 = 0.1;
-    cfg->init_gyro_bias_sigma_rad_s = 2.0e-3;
-
-    cfg->gnss_timeout_s        = 5.0;
-    cfg->innovation_gate_sigma = 0.0;
-    cfg->decimal_year          = 2025.0;
-    cfg->wmm_model             = NULL;
+    if (cfg == nullptr) return;
+    *cfg = (IRU_Config){
+        .gyro_noise_rad_s_sqrthz    = 1.5e-3,
+        .accel_noise_m_s2_sqrthz    = 1.5e-2,
+        .gyro_bias_rw_rad_s2_sqrthz = 1.0e-5,
+        .accel_bias_rw_m_s3_sqrthz  = 5.0e-4,
+        .gyro_bias_tau_s            = 600.0,
+        .accel_bias_tau_s           = 600.0,
+        .default_gnss_h_acc_m       = 3.0,
+        .default_gnss_v_acc_m       = 5.0,
+        .default_gnss_vel_acc_mps   = 0.25,
+        .default_mag_heading_acc_deg = 3.0,
+        .init_pos_h_sigma_m         = 10.0,
+        .init_pos_v_sigma_m         = 15.0,
+        .init_vel_sigma_mps         = 1.0,
+        .init_tilt_sigma_deg        = 2.0,
+        .init_heading_sigma_deg     = 5.0,
+        .init_accel_bias_sigma_m_s2 = 0.1,
+        .init_gyro_bias_sigma_rad_s = 2.0e-3,
+        .gnss_timeout_s             = 5.0,
+        .innovation_gate_sigma      = 0.0,
+        .decimal_year               = 2025.0,
+        .wmm_model                  = nullptr
+    };
 }
 
 int iru_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_InitState *init) {
-    if (!ctx || !init) return IRU_ERR_NULL_ARG;
+    if (ctx == nullptr || init == nullptr) return IRU_ERR_NULL_ARG;
     if (!isfinite(init->lat_deg) || !isfinite(init->lon_deg) || !isfinite(init->alt_m)) {
         return IRU_ERR_INVALID_DATA;
     }
 
-    memset(ctx, 0, sizeof(*ctx));
-    if (cfg) {
+    *ctx = (IRU_Context){};
+    if (cfg != nullptr) {
         ctx->cfg = *cfg;
     } else {
         iru_config_default_rlg(&ctx->cfg);
@@ -138,7 +117,7 @@ int iru_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_InitState *init)
     double true_heading_deg = geo_wrap_deg_360(init->heading_deg);
     if (init->heading_is_magnetic) {
         double var = wmm_declination(ctx->cfg.wmm_model, init->lon_deg, init->lat_deg,
-                                     init->alt_m, ctx->cfg.decimal_year, NULL);
+                                     init->alt_m, ctx->cfg.decimal_year, nullptr);
         true_heading_deg = geo_wrap_deg_360(init->heading_deg + var);
     }
 
@@ -181,12 +160,8 @@ int iru_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_InitState *init)
     return IRU_OK;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Measurement aiding updates (GNSS, optional Mag, optional Baro)             */
-/* -------------------------------------------------------------------------- */
-
 int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss) {
-    if (!ctx || !gnss) return IRU_ERR_NULL_ARG;
+    if (ctx == nullptr || gnss == nullptr) return IRU_ERR_NULL_ARG;
     if (ctx->status == IRU_STATUS_UNINITIALIZED) return IRU_ERR_NOT_INITIALIZED;
     if (gnss->valid_flags == 0) return IRU_ERR_INVALID_DATA;
 
@@ -197,28 +172,42 @@ int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss) {
         cos_lat = (cos_lat >= 0.0) ? IRU_MIN_COS_LAT : -IRU_MIN_COS_LAT;
     }
 
-    double dx[IRU_ESKF_DIM];
-    memset(dx, 0, sizeof(dx));
-    int any_applied = 0;
+    double dx[IRU_ESKF_DIM] = {};
+    bool any_applied = false;
 
     if (gnss->valid_flags & IRU_GNSS_HAS_POS) {
         double h_sigma = (gnss->h_acc_m > 0.0) ? gnss->h_acc_m : ctx->cfg.default_gnss_h_acc_m;
         double dlat = gnss->lat_deg * IRU_DEG_TO_RAD - ctx->lat_rad;
         double dlon = geo_wrap_rad_pi(gnss->lon_deg * IRU_DEG_TO_RAD - ctx->lon_rad);
-        if (iru_eskf_scalar_update(ctx, 0, (rm + ctx->alt_m) * dlat, h_sigma, dx) == IRU_OK) any_applied = 1;
-        if (iru_eskf_scalar_update(ctx, 1, (rn + ctx->alt_m) * cos_lat * dlon, h_sigma, dx) == IRU_OK) any_applied = 1;
+        double r_n = (rm + ctx->alt_m) * dlat;
+        double r_e = (rn + ctx->alt_m) * cos_lat * dlon;
+
+        bool pos_gated = false;
+        if (ctx->cfg.innovation_gate_sigma > 0.0 && h_sigma > 0.0) {
+            double R_h = h_sigma * h_sigma;
+            double sn = ctx->P[0][0] + R_h;
+            double se = ctx->P[1][1] + R_h;
+            double gate = ctx->cfg.innovation_gate_sigma;
+            if (fabs(r_n) > gate * sqrt(sn) || fabs(r_e) > gate * sqrt(se)) {
+                pos_gated = true;
+            }
+        }
+        if (!pos_gated) {
+            if (iru_eskf_scalar_update(ctx, 0, r_n, h_sigma, dx) == IRU_OK) any_applied = true;
+            if (iru_eskf_scalar_update(ctx, 1, r_e, h_sigma, dx) == IRU_OK) any_applied = true;
+        }
     }
 
     if (gnss->valid_flags & IRU_GNSS_HAS_ALT) {
         double v_sigma = (gnss->v_acc_m > 0.0) ? gnss->v_acc_m : ctx->cfg.default_gnss_v_acc_m;
-        if (iru_eskf_scalar_update(ctx, 2, -(gnss->alt_m - ctx->alt_m), v_sigma, dx) == IRU_OK) any_applied = 1;
+        if (iru_eskf_scalar_update(ctx, 2, -(gnss->alt_m - ctx->alt_m), v_sigma, dx) == IRU_OK) any_applied = true;
     }
 
     if (gnss->valid_flags & IRU_GNSS_HAS_VEL) {
         double vel_sigma = (gnss->vel_acc_mps > 0.0) ? gnss->vel_acc_mps : ctx->cfg.default_gnss_vel_acc_mps;
         for (int i = 0; i < 3; ++i) {
             if (iru_eskf_scalar_update(ctx, 3 + i, gnss->vel_ned[i] - ctx->vel_ned[i], vel_sigma, dx) == IRU_OK) {
-                any_applied = 1;
+                any_applied = true;
             }
         }
     } else if (gnss->valid_flags & IRU_GNSS_HAS_TRACK) {
@@ -226,8 +215,8 @@ int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss) {
         double trk_rad = gnss->track_true_deg * IRU_DEG_TO_RAD;
         double vn_meas = gnss->ground_speed_mps * cos(trk_rad);
         double ve_meas = gnss->ground_speed_mps * sin(trk_rad);
-        if (iru_eskf_scalar_update(ctx, 3, vn_meas - ctx->vel_ned[0], vel_sigma, dx) == IRU_OK) any_applied = 1;
-        if (iru_eskf_scalar_update(ctx, 4, ve_meas - ctx->vel_ned[1], vel_sigma, dx) == IRU_OK) any_applied = 1;
+        if (iru_eskf_scalar_update(ctx, 3, vn_meas - ctx->vel_ned[0], vel_sigma, dx) == IRU_OK) any_applied = true;
+        if (iru_eskf_scalar_update(ctx, 4, ve_meas - ctx->vel_ned[1], vel_sigma, dx) == IRU_OK) any_applied = true;
     }
 
     if (!any_applied) return IRU_ERR_OUTLIER_REJECTED;
@@ -240,7 +229,7 @@ int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss) {
 }
 
 int iru_feed_mag(IRU_Context *ctx, const IRU_MagSample *mag) {
-    if (!ctx || !mag) return IRU_ERR_NULL_ARG;
+    if (ctx == nullptr || mag == nullptr) return IRU_ERR_NULL_ARG;
     if (ctx->status == IRU_STATUS_UNINITIALIZED) return IRU_ERR_NOT_INITIALIZED;
 
     double lon_deg = ctx->lon_rad * IRU_RAD_TO_DEG;
@@ -252,13 +241,12 @@ int iru_feed_mag(IRU_Context *ctx, const IRU_MagSample *mag) {
 
     double true_hdg_rad = geo_wrap_deg_360(mag->heading_mag_deg + var) * IRU_DEG_TO_RAD;
     double yaw_est_rad = 0.0;
-    geo_quat_to_euler(ctx->q_bn, NULL, NULL, &yaw_est_rad);
+    geo_quat_to_euler(ctx->q_bn, nullptr, nullptr, &yaw_est_rad);
 
     double r_yaw = geo_wrap_rad_pi(true_hdg_rad - yaw_est_rad);
     double acc_deg = (mag->heading_acc_deg > 0.0) ? mag->heading_acc_deg : ctx->cfg.default_mag_heading_acc_deg;
 
-    double dx[IRU_ESKF_DIM];
-    memset(dx, 0, sizeof(dx));
+    double dx[IRU_ESKF_DIM] = {};
     int rc = iru_eskf_scalar_update(ctx, 8, r_yaw, acc_deg * IRU_DEG_TO_RAD, dx);
     if (rc != IRU_OK) return rc;
 
@@ -266,14 +254,12 @@ int iru_feed_mag(IRU_Context *ctx, const IRU_MagSample *mag) {
     return IRU_OK;
 }
 
-int iru_feed_baro_alt(IRU_Context *ctx, uint64_t timestamp_us, double alt_m, double acc_m) {
-    (void)timestamp_us;
-    if (!ctx) return IRU_ERR_NULL_ARG;
+int iru_feed_baro_alt(IRU_Context *ctx, [[maybe_unused]] uint64_t timestamp_us, double alt_m, double acc_m) {
+    if (ctx == nullptr) return IRU_ERR_NULL_ARG;
     if (ctx->status == IRU_STATUS_UNINITIALIZED) return IRU_ERR_NOT_INITIALIZED;
 
     double sigma = (acc_m > 0.0) ? acc_m : ctx->cfg.default_gnss_v_acc_m;
-    double dx[IRU_ESKF_DIM];
-    memset(dx, 0, sizeof(dx));
+    double dx[IRU_ESKF_DIM] = {};
     int rc = iru_eskf_scalar_update(ctx, 2, -(alt_m - ctx->alt_m), sigma, dx);
     if (rc != IRU_OK) return rc;
 
@@ -281,20 +267,17 @@ int iru_feed_baro_alt(IRU_Context *ctx, uint64_t timestamp_us, double alt_m, dou
     return IRU_OK;
 }
 
-/* -------------------------------------------------------------------------- */
-/* Output snapshot                                                            */
-/* -------------------------------------------------------------------------- */
-
 int iru_get_output(const IRU_Context *ctx, IRU_Output *out) {
-    if (!ctx || !out) return IRU_ERR_NULL_ARG;
+    if (ctx == nullptr || out == nullptr) return IRU_ERR_NULL_ARG;
     if (ctx->status == IRU_STATUS_UNINITIALIZED) return IRU_ERR_NOT_INITIALIZED;
 
-    memset(out, 0, sizeof(*out));
-    out->timestamp_us = ctx->last_imu_us;
-    out->status       = ctx->status;
-    out->lat_deg      = ctx->lat_rad * IRU_RAD_TO_DEG;
-    out->lon_deg      = ctx->lon_rad * IRU_RAD_TO_DEG;
-    out->alt_m        = ctx->alt_m;
+    *out = (IRU_Output){
+        .timestamp_us = ctx->last_imu_us,
+        .status       = ctx->status,
+        .lat_deg      = ctx->lat_rad * IRU_RAD_TO_DEG,
+        .lon_deg      = ctx->lon_rad * IRU_RAD_TO_DEG,
+        .alt_m        = ctx->alt_m
+    };
 
     double roll_r, pitch_r, yaw_r;
     geo_quat_to_euler(ctx->q_bn, &roll_r, &pitch_r, &yaw_r);

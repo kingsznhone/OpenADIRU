@@ -1,16 +1,11 @@
-//===-- src/geo.c - WGS-84 & 3D attitude math implementation ----*- C17 -*-===//
-//
-// Part of the OpenADIRU Project, under the GPLv3
-// See https://www.gnu.org/licenses/gpl-3.0.en.html#license-text for license information.
-//
-//===----------------------------------------------------------------------===//
+//===-- src/geo.c - WGS-84 & 3D attitude math implementation ----*- C23 -*-===//
 
 #include "openadiru/geo.h"
 #include "openadiru/converter.h"
 #include <math.h>
 
-static const double WGS84_E2     = OPENADIRU_WGS84_F * (2.0 - OPENADIRU_WGS84_F);
-static const double WGS84_M_GRAV = 0.00344978650684;
+static constexpr double WGS84_E2     = OPENADIRU_WGS84_F * (2.0 - OPENADIRU_WGS84_F);
+static constexpr double WGS84_M_GRAV = 0.00344978650684;
 
 static double clamp_unit(double x) {
     if (x < -1.0) return -1.0;
@@ -41,8 +36,8 @@ void geo_wgs84_radii(double lat_rad, double *rm_m, double *rn_m) {
     double s = sin(lat_rad);
     double denom = 1.0 - WGS84_E2 * s * s;
     double sqrt_d = sqrt(denom);
-    if (rm_m) *rm_m = OPENADIRU_WGS84_A * (1.0 - WGS84_E2) / (denom * sqrt_d);
-    if (rn_m) *rn_m = OPENADIRU_WGS84_A / sqrt_d;
+    if (rm_m != nullptr) *rm_m = OPENADIRU_WGS84_A * (1.0 - WGS84_E2) / (denom * sqrt_d);
+    if (rn_m != nullptr) *rn_m = OPENADIRU_WGS84_A / sqrt_d;
 }
 
 double geo_wgs84_gravity(double lat_rad, double alt_m) {
@@ -64,7 +59,7 @@ void geo_quat_normalize(double q[4]) {
         return;
     }
     double inv = 1.0 / n;
-    if (q[0] < 0.0) inv = -inv; /* Canonical hemisphere w >= 0 */
+    if (q[0] < 0.0) inv = -inv;
     q[0] *= inv;
     q[1] *= inv;
     q[2] *= inv;
@@ -143,7 +138,7 @@ void geo_quat_to_euler(const double q_bn[4], double *roll_rad, double *pitch_rad
     double roll  = atan2(C[2][1], C[2][2]);
     double yaw   = geo_wrap_rad_2pi(atan2(C[1][0], C[0][0]));
 
-    if (roll_rad)  *roll_rad  = roll;
-    if (pitch_rad) *pitch_rad = pitch;
-    if (yaw_rad)   *yaw_rad   = yaw;
+    if (roll_rad  != nullptr) *roll_rad  = roll;
+    if (pitch_rad != nullptr) *pitch_rad = pitch;
+    if (yaw_rad   != nullptr) *yaw_rad   = yaw;
 }

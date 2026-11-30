@@ -39,7 +39,7 @@ static inline double test_angle_diff_deg(double a, double b) {
     return fmod(a - b + 540.0, 360.0) - 180.0;
 }
 
-static uint64_t g_test_rng_state = 0x123456789ABCDEF0ULL;
+static uint64_t g_test_rng_state = 0x1234'5678'9ABC'DEF0ULL;
 
 static inline double test_rng_uniform(void) {
     uint64_t x = g_test_rng_state;
@@ -47,7 +47,7 @@ static inline double test_rng_uniform(void) {
     x ^= x << 25;
     x ^= x >> 27;
     g_test_rng_state = x;
-    return (double)((x * 2685821657736338717ULL) >> 11) * (1.0 / 9007199254740992.0);
+    return (double)((x * 2'685'821'657'736'338'717ULL) >> 11) * (1.0 / 9'007'199'254'740'992.0);
 }
 
 static inline double test_rng_normal(void) {

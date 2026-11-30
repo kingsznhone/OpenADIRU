@@ -1,30 +1,28 @@
-//===-- src/wmm/wmm.c - World Magnetic Model spherical harmonics -*- C17 -*-===//
-//
-// Part of the OpenADIRU Project, under the GPLv3
-// See https://www.gnu.org/licenses/gpl-3.0.en.html#license-text for license information.
-//
-//===----------------------------------------------------------------------===//
+//===-- src/wmm/wmm.c - World Magnetic Model spherical harmonics -*- C23 -*-===//
 
 #include "openadiru/wmm.h"
 #include "openadiru/converter.h"
 #include "openadiru/geo.h"
 #include "wmm2025_data.h"
 #include <math.h>
+#ifndef __wasm__
 #include <stdio.h>
+#endif
 #include <string.h>
 
-static const double WMM_WGS84_E2   = OPENADIRU_WGS84_F * (2.0 - OPENADIRU_WGS84_F);
-static const double WMM_RE_M       = 6371200.0;
-static const double WMM_DEG_TO_RAD = OPENADIRU_PI / 180.0;
-static const double WMM_RAD_TO_DEG = 180.0 / OPENADIRU_PI;
+static constexpr double WMM_WGS84_E2   = OPENADIRU_WGS84_F * (2.0 - OPENADIRU_WGS84_F);
+static constexpr double WMM_RE_M       = 6'371'200.0;
+static constexpr double WMM_DEG_TO_RAD = OPENADIRU_PI / 180.0;
+static constexpr double WMM_RAD_TO_DEG = 180.0 / OPENADIRU_PI;
 
 void wmm_init_2025(WMM_Model *model) {
-    if (!model) return;
-    memset(model, 0, sizeof(*model));
-    model->epoch = 2025.0;
-    model->max_degree = WMM_MAX_DEGREE;
+    if (model == nullptr) return;
+    *model = (WMM_Model){
+        .epoch = 2025.0,
+        .max_degree = WMM_MAX_DEGREE
+    };
 
-    size_t count = sizeof(WMM2025_COEFFS) / sizeof(WMM2025_COEFFS[0]);
+    constexpr size_t count = sizeof(WMM2025_COEFFS) / sizeof(WMM2025_COEFFS[0]);
     for (size_t i = 0; i < count; ++i) {
         int n = WMM2025_COEFFS[i].n;
         int m = WMM2025_COEFFS[i].m;
@@ -36,24 +34,23 @@ void wmm_init_2025(WMM_Model *model) {
 }
 
 const WMM_Model *wmm_default_model(void) {
-    static WMM_Model s_wmm2025;
-    static int s_initialized = 0;
+    static WMM_Model s_wmm2025 = {};
+    static bool s_initialized = false;
     if (!s_initialized) {
         wmm_init_2025(&s_wmm2025);
-        s_initialized = 1;
+        s_initialized = true;
     }
     return &s_wmm2025;
 }
 
+#ifndef __wasm__
 int wmm_load_cof_string(WMM_Model *model, const char *cof_text) {
-    if (!model || !cof_text) return WMM_ERR_NULL_ARG;
+    if (model == nullptr || cof_text == nullptr) return WMM_ERR_NULL_ARG;
 
-    WMM_Model parsed;
-    memset(&parsed, 0, sizeof(parsed));
-
+    WMM_Model parsed = {};
     const char *p = cof_text;
     char line[256];
-    int got_header = 0;
+    bool got_header = false;
     int max_n = 0;
 
     while (*p != '\0') {
@@ -72,7 +69,7 @@ int wmm_load_cof_string(WMM_Model *model, const char *cof_text) {
             double epoch = 0.0;
             if (sscanf(line, "%lf", &epoch) == 1) {
                 parsed.epoch = epoch;
-                got_header = 1;
+                got_header = true;
             }
             continue;
         }
@@ -97,12 +94,12 @@ int wmm_load_cof_string(WMM_Model *model, const char *cof_text) {
 }
 
 int wmm_load_cof_file(WMM_Model *model, const char *filepath) {
-    if (!model || !filepath) return WMM_ERR_NULL_ARG;
+    if (model == nullptr || filepath == nullptr) return WMM_ERR_NULL_ARG;
 
     FILE *fp = fopen(filepath, "rb");
-    if (!fp) return WMM_ERR_IO;
+    if (fp == nullptr) return WMM_ERR_IO;
 
-    char buf[16384];
+    char buf[16'384];
     size_t nread = fread(buf, 1, sizeof(buf) - 1, fp);
     fclose(fp);
     if (nread == 0) return WMM_ERR_IO;
@@ -110,6 +107,7 @@ int wmm_load_cof_file(WMM_Model *model, const char *filepath) {
 
     return wmm_load_cof_string(model, buf);
 }
+#endif
 
 int wmm_compute(const WMM_Model *model,
                 double lat_deg,
@@ -117,12 +115,12 @@ int wmm_compute(const WMM_Model *model,
                 double alt_m,
                 double decimal_year,
                 WMM_Result *out) {
-    if (!out) return WMM_ERR_NULL_ARG;
+    if (out == nullptr) return WMM_ERR_NULL_ARG;
     if (!isfinite(lat_deg) || !isfinite(lon_deg) || !isfinite(alt_m) || !isfinite(decimal_year)) {
         return WMM_ERR_INVALID_DATA;
     }
 
-    const WMM_Model *m = model ? model : wmm_default_model();
+    const WMM_Model *m = (model != nullptr) ? model : wmm_default_model();
     int N = m->max_degree;
     if (N < 1 || N > WMM_MAX_DEGREE) return WMM_ERR_INVALID_DATA;
 
@@ -134,7 +132,6 @@ int wmm_compute(const WMM_Model *model,
     double sin_phi = sin(phi);
     double cos_phi = cos(phi);
 
-    /* Geodetic -> geocentric spherical */
     double rc = OPENADIRU_WGS84_A / sqrt(1.0 - WMM_WGS84_E2 * sin_phi * sin_phi);
     double p_cyl = (rc + alt_m) * cos_phi;
     double z_cyl = (rc * (1.0 - WMM_WGS84_E2) + alt_m) * sin_phi;
@@ -144,11 +141,8 @@ int wmm_compute(const WMM_Model *model,
     double cos_phig = p_cyl / r;
     double phi_gc = atan2(z_cyl, p_cyl);
 
-    /* Schmidt semi-normalized associated Legendre functions & derivatives */
-    double P[WMM_MAX_DEGREE + 1][WMM_MAX_DEGREE + 1];
-    double dP[WMM_MAX_DEGREE + 1][WMM_MAX_DEGREE + 1];
-    memset(P, 0, sizeof(P));
-    memset(dP, 0, sizeof(dP));
+    double P[WMM_MAX_DEGREE + 1][WMM_MAX_DEGREE + 1]  = {};
+    double dP[WMM_MAX_DEGREE + 1][WMM_MAX_DEGREE + 1] = {};
 
     P[0][0]  = 1.0;
     P[1][0]  = sin_phig;
@@ -192,7 +186,7 @@ int wmm_compute(const WMM_Model *model,
     double ratio_pow = ratio * ratio;
 
     double x_gc = 0.0, y_gc = 0.0, z_gc = 0.0;
-    int near_pole = (fabs(cos_phig) < 1.0e-10);
+    bool near_pole = (fabs(cos_phig) < 1.0e-10);
 
     for (int n = 1; n <= N; ++n) {
         ratio_pow *= ratio;
@@ -217,7 +211,6 @@ int wmm_compute(const WMM_Model *model,
         }
     }
 
-    /* Geocentric -> geodetic NED */
     double delta_phi = phi - phi_gc;
     double cos_d = cos(delta_phi);
     double sin_d = sin(delta_phi);
@@ -227,20 +220,15 @@ int wmm_compute(const WMM_Model *model,
     double z = -x_gc * sin_d + z_gc * cos_d;
     double h = hypot(x, y);
 
-    out->x_nt = x;
-    out->y_nt = y;
-    out->z_nt = z;
-    out->h_nt = h;
-    out->f_nt = hypot(h, z);
-    out->declination_deg = atan2(y, x) * WMM_RAD_TO_DEG;
-    out->inclination_deg = atan2(z, h) * WMM_RAD_TO_DEG;
-
-    if (h < 2000.0) {
-        out->boz = UNRELIABLE;
-    } else if (h < 6000.0) {
-        out->boz = CAUTION;
-    } else {
-        out->boz = NORMAL;
-    }
+    *out = (WMM_Result){
+        .x_nt = x,
+        .y_nt = y,
+        .z_nt = z,
+        .h_nt = h,
+        .f_nt = hypot(h, z),
+        .declination_deg = atan2(y, x) * WMM_RAD_TO_DEG,
+        .inclination_deg = atan2(z, h) * WMM_RAD_TO_DEG,
+        .boz = (h < 2'000.0) ? UNRELIABLE : ((h < 6'000.0) ? CAUTION : NORMAL)
+    };
     return WMM_OK;
 }

@@ -1,21 +1,8 @@
-//===-- openadiru/iru.h - Inertial Reference Unit (15-state ESKF) -*- C17 -*-===//
+//===-- openadiru/iru.h - Inertial Reference Unit (15-state ESKF) -*- C23 -*-===//
 //
 // Part of the OpenADIRU Project, under the GPLv3
 // See https://www.gnu.org/licenses/gpl-3.0.en.html#license-text for license information.
 //
-//===----------------------------------------------------------------------===//
-///
-/// Hardware-agnostic Strapdown Inertial Reference Unit (IRU) fused with GNSS
-/// via a 15-state Error-State Kalman Filter (ESKF).
-///
-/// Coordinate & Sign Conventions:
-///   - Navigation frame (n): Local NED (X = North, Y = East, Z = Down)
-///   - Body frame (b):       Aircraft FRD (X = Forward, Y = Right wing, Z = Down)
-///   - Quaternion q_bn:      Scalar-first Hamilton [w, x, y, z], body -> nav
-///   - Euler (Z-Y-X):        Yaw [0,360) CW from True North, Pitch nose UP +, Roll right wing DOWN +
-///   - Accelerometer:        Specific force f_b = a_b - g_b in FRD (m/s^2)
-///   - Gyroscope:            Inertial rate omega_ib^b in FRD (rad/s) or delta angle (rad)
-///
 //===----------------------------------------------------------------------===//
 
 #ifndef OPENADIRU_IRU_H
@@ -24,16 +11,15 @@
 #include "openadiru/export.h"
 #include "openadiru/geo.h"
 #include "openadiru/wmm.h"
-#include <stdbool.h>
-#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define IRU_ESKF_DIM 15
+static_assert(IRU_ESKF_DIM == 15);
 
-typedef enum IRU_Error {
+typedef enum IRU_Error OPENADIRU_ENUM_BASE(int32_t) {
     IRU_OK = 0,
     IRU_ERR_NULL_ARG = -1,
     IRU_ERR_NOT_INITIALIZED = -2,
@@ -42,19 +28,19 @@ typedef enum IRU_Error {
     IRU_ERR_OUTLIER_REJECTED = -5
 } IRU_Error;
 
-typedef enum IRU_Status {
+typedef enum IRU_Status OPENADIRU_ENUM_BASE(uint8_t) {
     IRU_STATUS_UNINITIALIZED = 0,
     IRU_STATUS_NAV = 1,
     IRU_STATUS_DEAD_RECKONING = 2,
     IRU_STATUS_FAULT = 3
 } IRU_Status;
 
-typedef enum IRU_ImuMode {
+typedef enum IRU_ImuMode OPENADIRU_ENUM_BASE(uint8_t) {
     IRU_IMU_MODE_RATE = 0,
     IRU_IMU_MODE_DELTA = 1
 } IRU_ImuMode;
 
-enum IRU_GnssFlags {
+enum IRU_GnssFlags OPENADIRU_ENUM_BASE(uint32_t) {
     IRU_GNSS_HAS_POS   = 1u << 0,
     IRU_GNSS_HAS_ALT   = 1u << 1,
     IRU_GNSS_HAS_VEL   = 1u << 2,
@@ -172,21 +158,21 @@ typedef struct IRU_Output {
 OPENADIRU_API void iru_config_default_rlg(IRU_Config *cfg);
 OPENADIRU_API void iru_config_default_mems(IRU_Config *cfg);
 
-OPENADIRU_API int  iru_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_InitState *init);
-OPENADIRU_API int  iru_feed_imu(IRU_Context *ctx, const IRU_ImuSample *imu);
-OPENADIRU_API int  iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss);
-OPENADIRU_API int  iru_feed_mag(IRU_Context *ctx, const IRU_MagSample *mag);
-OPENADIRU_API int  iru_feed_baro_alt(IRU_Context *ctx, uint64_t timestamp_us, double alt_m, double acc_m);
-OPENADIRU_API int  iru_get_output(const IRU_Context *ctx, IRU_Output *out);
+[[nodiscard]] OPENADIRU_API int iru_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_InitState *init);
+[[nodiscard]] OPENADIRU_API int iru_feed_imu(IRU_Context *ctx, const IRU_ImuSample *imu);
+[[nodiscard]] OPENADIRU_API int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss);
+[[nodiscard]] OPENADIRU_API int iru_feed_mag(IRU_Context *ctx, const IRU_MagSample *mag);
+[[nodiscard]] OPENADIRU_API int iru_feed_baro_alt(IRU_Context *ctx, uint64_t timestamp_us, double alt_m, double acc_m);
+[[nodiscard]] OPENADIRU_API int iru_get_output(const IRU_Context *ctx, IRU_Output *out);
 
-OPENADIRU_API double             iru_get_magnetic_offset_ex(double longitude_deg, double latitude_deg,
-                                                            double alt_m, double decimal_year);
-OPENADIRU_API double             iru_get_magnetic_offset(double longitude_deg, double latitude_deg);
-OPENADIRU_API double             iru_get_true_heading(double longitude_deg, double latitude_deg,
-                                                      double magnetic_heading_deg);
-OPENADIRU_API double             iru_get_magnetic_heading(double longitude_deg, double latitude_deg,
-                                                          double true_heading_deg);
-OPENADIRU_API enum BLACKOUT_ZONE iru_get_boz(double longitude_deg, double latitude_deg);
+[[nodiscard]] OPENADIRU_API double             iru_get_magnetic_offset_ex(double longitude_deg, double latitude_deg,
+                                                                          double alt_m, double decimal_year);
+[[nodiscard]] OPENADIRU_API double             iru_get_magnetic_offset(double longitude_deg, double latitude_deg);
+[[nodiscard]] OPENADIRU_API double             iru_get_true_heading(double longitude_deg, double latitude_deg,
+                                                                    double magnetic_heading_deg);
+[[nodiscard]] OPENADIRU_API double             iru_get_magnetic_heading(double longitude_deg, double latitude_deg,
+                                                                        double true_heading_deg);
+[[nodiscard]] OPENADIRU_API enum BLACKOUT_ZONE iru_get_boz(double longitude_deg, double latitude_deg);
 
 #ifdef __cplusplus
 }

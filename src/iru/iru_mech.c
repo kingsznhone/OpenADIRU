@@ -28,7 +28,7 @@ static void mat3_T_mul_vec(const double M[3][3], const double v[3], double out[3
 }
 
 int iru_feed_imu(IRU_Context *ctx, const IRU_ImuSample *imu) {
-    if (!ctx || !imu) return IRU_ERR_NULL_ARG;
+    if (ctx == nullptr || imu == nullptr) return IRU_ERR_NULL_ARG;
     if (ctx->status == IRU_STATUS_UNINITIALIZED) return IRU_ERR_NOT_INITIALIZED;
 
     for (int i = 0; i < 3; ++i) {

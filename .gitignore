@@ -402,3 +402,4 @@ build/
 out/
 CMakeUserPresets.json
 compile_commands.json
+dist/

@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenADIRU 3D Globe Visualizer (ISO C23 WebAssembly + TypeScript)</title>
+</head>
+<body>
+  <div id="globe-container"></div>
+
+  <div class="hud">
+    <header class="panel topbar">
+      <div class="brand">
+        <i data-lucide="radar" style="width:18px;height:18px;color:#38bdf8;"></i>
+        <h1 data-i18n="brandTitle">OpenADIRU 3D Visualizer</h1>
+        <span class="badge-wasm" id="wasm-status">WASM LOADING...</span>
+        <span class="sim-clock" id="sim-clock">T+ 00:00:00</span>
+      </div>
+      <div class="time-controls">
+        <button type="button" class="btn" data-scale="0"><i data-lucide="pause"></i><span data-i18n="pause">Pause</span></button>
+        <button type="button" class="btn" data-scale="1">1x</button>
+        <button type="button" class="btn active" data-scale="10">10x</button>
+        <button type="button" class="btn" data-scale="30">30x</button>
+        <button type="button" class="btn" data-scale="80">80x</button>
+        <button type="button" class="btn" data-scale="160">160x</button>
+        <label for="scale-slider" data-i18n="speed" style="font-size:11px;font-family:var(--mono);color:var(--muted);">Speed</label>
+        <input id="scale-slider" type="range" min="0" max="200" step="1" value="10" aria-label="Simulation time scale" />
+        <span id="scale-label" style="font-family:var(--mono);font-size:12px;min-width:50px;">10x</span>
+        <button type="button" class="btn" id="btn-reset"><i data-lucide="rotate-ccw"></i><span data-i18n="reset">Reset</span></button>
+        <button type="button" class="btn btn-lang" id="btn-lang" aria-label="Switch language"><i data-lucide="globe"></i><span id="lang-label">EN</span></button>
+      </div>
+    </header>
+
+    <aside class="panel fleet-panel">
+      <div class="section-head">
+        <span data-i18n="activeFleet">Active Fleet</span>
+        <span id="fleet-count">0 / 24</span>
+      </div>
+      <div class="spawn-bar">
+        <select id="spawn-route-select" class="route-select" aria-label="Spawn route pattern">
+          <option value="-1" data-i18n="routeAuto">航线: 自动匹配机型</option>
+          <option value="0" data-i18n="spawnGc">大圆航线</option>
+          <option value="1" data-i18n="spawnFig8">8字机动</option>
+          <option value="2" data-i18n="spawnClimb">爬升下降</option>
+          <option value="3" data-i18n="spawnOrbit">盘旋待命</option>
+        </select>
+        <button type="button" class="btn btn-ac" data-spawn-ac="0"><i data-lucide="plus"></i><span data-i18n="spawnC172">C172 训练</span></button>
+        <button type="button" class="btn btn-ac" data-spawn-ac="1"><i data-lucide="plus"></i><span data-i18n="spawnKingAir">KingAir</span></button>
+        <button type="button" class="btn btn-ac" data-spawn-ac="2"><i data-lucide="plus"></i><span data-i18n="spawnB737">B737 国内</span></button>
+        <button type="button" class="btn btn-ac" data-spawn-ac="3"><i data-lucide="plus"></i><span data-i18n="spawnB777">B777 洲际</span></button>
+        <button type="button" class="btn btn-ac btn-sr71" data-spawn-ac="4"><i data-lucide="plus"></i><span data-i18n="spawnSr71">SR-71 环球</span></button>
+      </div>
+      <div class="fleet-list" id="fleet-list"></div>
+    </aside>
+
+    <div class="panel legend-bar">
+      <span><span class="route-dot" style="background:#38bdf8"></span><span data-i18n="legendGc">大圆</span></span>
+      <span><span class="route-dot" style="background:#e879f9"></span><span data-i18n="legendFig8">8字</span></span>
+      <span><span class="route-dot" style="background:#34d399"></span><span data-i18n="legendClimb">爬升/下降</span></span>
+      <span><span class="route-dot" style="background:#fbbf24"></span><span data-i18n="legendOrbit">盘旋</span></span>
+      <span><span class="route-dot" style="background:#f87171"></span><span data-i18n="legendBoz">极区磁盲区</span></span>
+      <label><input type="checkbox" id="chk-follow" /><span data-i18n="followAircraft">跟随选中飞机</span></label>
+    </div>
+
+    <aside class="panel inspector">
+      <div class="section-head">
+        <div class="sel-head-left">
+          <span id="sel-title">AC #00</span>
+          <span id="sel-class" class="sel-class-sub">SR-71</span>
+        </div>
+        <span id="sel-route" class="pill pill-ok">GREAT CIRCLE</span>
+      </div>
+
+      <div class="pfd-wrap">
+        <canvas id="pfd-canvas"></canvas>
+      </div>
+
+      <div class="card-block">
+        <div class="card-title">
+          <span data-i18n="cardIru">IRU · 15-State ESKF + WMM-2025</span>
+          <span id="iru-status-pill" class="pill pill-ok">NAV</span>
+        </div>
+        <div class="kv-grid">
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-iru-lat" popovertarget="tip-iru-lat" popovertargetaction="show" data-i18n="kIruLat">IRU Lat</button>
+            <div id="tip-iru-lat" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-iru-lat">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-iru-lon" popovertarget="tip-iru-lon" popovertargetaction="show" data-i18n="kIruLon">IRU Lon</button>
+            <div id="tip-iru-lon" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-iru-lon">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-true-lat" popovertarget="tip-true-lat" popovertargetaction="show" data-i18n="kTrueLat">True Lat</button>
+            <div id="tip-true-lat" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-true-lat">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-true-lon" popovertarget="tip-true-lon" popovertargetaction="show" data-i18n="kTrueLon">True Lon</button>
+            <div id="tip-true-lon" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-true-lon">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-pos-err" popovertarget="tip-pos-err" popovertargetaction="show" data-i18n="kPosErr">Pos Error</button>
+            <div id="tip-pos-err" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-pos-err">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-eskf-sigma" popovertarget="tip-eskf-sigma" popovertargetaction="show" data-i18n="kEskfSigma">ESKF 1σ</button>
+            <div id="tip-eskf-sigma" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-pos-sig">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-att" popovertarget="tip-att" popovertargetaction="show" data-i18n="kAtt">Roll / Pitch</button>
+            <div id="tip-att" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-att">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-hdg" popovertarget="tip-hdg" popovertargetaction="show" data-i18n="kHdg">HDG T / M</button>
+            <div id="tip-hdg" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-hdg">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-gs" popovertarget="tip-gs" popovertargetaction="show" data-i18n="kGs">Ground Spd</button>
+            <div id="tip-gs" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-gs">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-boz" popovertarget="tip-boz" popovertargetaction="show" data-i18n="kBoz">WMM BOZ</button>
+            <div id="tip-boz" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-boz">--</span>
+          </div>
+          <div class="kv" style="grid-column:1/-1;">
+            <button type="button" class="k metric-trigger" interestfor="tip-gbias" popovertarget="tip-gbias" popovertargetaction="show" data-i18n="kGbias">Est Gyro Bias (rad/s)</button>
+            <div id="tip-gbias" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-gbias">--</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-block">
+        <div class="card-title">
+          <span data-i18n="cardAdr">ADR · Stateful Air Data</span>
+          <span id="adc-status-pill" class="pill pill-ok">NORMAL</span>
+        </div>
+        <div class="kv-grid">
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-pa" popovertarget="tip-pa" popovertargetaction="show" data-i18n="kPa">Press Alt</button>
+            <div id="tip-pa" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-pa">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-baro" popovertarget="tip-baro" popovertargetaction="show" data-i18n="kBaro">Baro Alt</button>
+            <div id="tip-baro" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-baro">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-vsi" popovertarget="tip-vsi" popovertargetaction="show" data-i18n="kVsi">Baro VSI</button>
+            <div id="tip-vsi" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-vsi">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-mach" popovertarget="tip-mach" popovertargetaction="show" data-i18n="kMach">Mach / AOA</button>
+            <div id="tip-mach" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-mach">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-spd" popovertarget="tip-spd" popovertargetaction="show" data-i18n="kSpd">CAS / TAS</button>
+            <div id="tip-spd" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-spd">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-temp" popovertarget="tip-temp" popovertargetaction="show" data-i18n="kTemp">SAT / TAT</button>
+            <div id="tip-temp" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-temp">--</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-block">
+        <div class="card-title">
+          <span data-i18n="cardWind">Wind Triangle (IRU + ADR)</span>
+          <span id="v-wind-true-cmp" style="color:var(--muted);font-family:var(--mono);font-size:10px;">--</span>
+        </div>
+        <div class="wind-row">
+          <canvas id="wind-canvas"></canvas>
+          <div class="kv-grid" style="flex:1;grid-template-columns:1fr;">
+            <div class="kv">
+              <button type="button" class="k metric-trigger" interestfor="tip-wind" popovertarget="tip-wind" popovertargetaction="show" data-i18n="kWind">Solved Wind</button>
+              <div id="tip-wind" popover="hint" class="metric-tooltip"></div>
+              <span class="v" id="v-wind">--</span>
+            </div>
+            <div class="kv">
+              <button type="button" class="k metric-trigger" interestfor="tip-hw" popovertarget="tip-hw" popovertargetaction="show" data-i18n="kHw">Headwind</button>
+              <div id="tip-hw" popover="hint" class="metric-tooltip"></div>
+              <span class="v" id="v-hw">--</span>
+            </div>
+            <div class="kv">
+              <button type="button" class="k metric-trigger" interestfor="tip-xw" popovertarget="tip-xw" popovertargetaction="show" data-i18n="kXw">Crosswind (R+)</button>
+              <div id="tip-xw" popover="hint" class="metric-tooltip"></div>
+              <span class="v" id="v-xw">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card-block">
+        <div class="card-title"><span data-i18n="cardFaults">Fault Injection &amp; Sensor Controls</span></div>
+        <div class="fault-grid">
+          <button type="button" class="btn danger" id="btn-gps-out" interestfor="tip-gps-out"><i data-lucide="wifi-off"></i><span data-i18n="btnGpsOut">GPS Outage</span></button>
+          <button type="button" class="btn danger" id="btn-gps-spoof" interestfor="tip-gps-spoof"><i data-lucide="shield-alert"></i><span data-i18n="btnGpsSpoof">GPS 500m Spoof</span></button>
+          <button type="button" class="btn danger" id="btn-pitot-ice" interestfor="tip-pitot-ice"><i data-lucide="snowflake"></i><span data-i18n="btnPitotIce">Pitot Icing</span></button>
+          <button type="button" class="btn" id="btn-imu-grade" interestfor="tip-imu-grade">IMU: RLG</button>
+        </div>
+        <div id="tip-gps-out" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-gps-spoof" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-pitot-ice" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-imu-grade" popover="hint" class="metric-tooltip"></div>
+        <div class="qnh-row">
+          <button type="button" class="k metric-trigger" interestfor="tip-qnh" popovertarget="tip-qnh" popovertargetaction="show" data-i18n="qnhLabel">QNH</button>
+          <div id="tip-qnh" popover="hint" class="metric-tooltip"></div>
+          <input id="qnh-slider" type="range" min="980" max="1045" step="0.5" value="1013.25" aria-label="QNH altimeter setting in hPa" />
+          <span id="qnh-val" style="min-width:66px;text-align:right;">1013 hPa</span>
+          <button type="button" class="btn" id="btn-qnh-std" data-i18n="qnhStd">STD</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

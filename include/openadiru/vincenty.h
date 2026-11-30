@@ -1,4 +1,4 @@
-//===-- openadiru/vincenty.h - Vincenty's Formulae definition ---*- C17 -*-===//
+//===-- openadiru/vincenty.h - Vincenty's Formulae definition ---*- C23 -*-===//
 //
 // Part of the OpenADIRU Project, under the GPLv3
 // See https://www.gnu.org/licenses/gpl-3.0.en.html#license-text for license information.
@@ -10,7 +10,6 @@
 
 #include "openadiru/export.h"
 #include <math.h>
-#include <stdbool.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -44,21 +43,21 @@ struct InverseParams {
     double s;
 };
 
-OPENADIRU_API double VincentyDirLat(double lat, double lon, double azimuth, double distance);
-OPENADIRU_API double VincentyDirLon(double lat, double lon, double azimuth, double distance);
-OPENADIRU_API double VincentyDirRevAzimuth(double lat, double lon, double azimuth, double distance, bool returnAzimuth);
-OPENADIRU_API struct DirectParams VincentyDir(double lat, double lon, double azimuth, double distance);
+[[nodiscard]] OPENADIRU_API double VincentyDirLat(double lat, double lon, double azimuth, double distance);
+[[nodiscard]] OPENADIRU_API double VincentyDirLon(double lat, double lon, double azimuth, double distance);
+[[nodiscard]] OPENADIRU_API double VincentyDirRevAzimuth(double lat, double lon, double azimuth, double distance, bool returnAzimuth);
+[[nodiscard]] OPENADIRU_API struct DirectParams VincentyDir(double lat, double lon, double azimuth, double distance);
 
-OPENADIRU_API double VincentyInvDistance(double lat1, double lon1, double lat2, double lon2);
-OPENADIRU_API double VincentyInvFwdAzimuth(double lat1, double lon1, double lat2, double lon2);
-OPENADIRU_API double VincentyInvRevAzimuth(double lat1, double lon1, double lat2, double lon2, bool returnAzimuth);
-OPENADIRU_API struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double lon2);
+[[nodiscard]] OPENADIRU_API double VincentyInvDistance(double lat1, double lon1, double lat2, double lon2);
+[[nodiscard]] OPENADIRU_API double VincentyInvFwdAzimuth(double lat1, double lon1, double lat2, double lon2);
+[[nodiscard]] OPENADIRU_API double VincentyInvRevAzimuth(double lat1, double lon1, double lat2, double lon2, bool returnAzimuth);
+[[nodiscard]] OPENADIRU_API struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double lon2);
 
-OPENADIRU_API double modulo_double(double dividend, double divisor, bool sameSignAsDivisor);
-OPENADIRU_API int    get_sign(double val);
-OPENADIRU_API double normalize_latitude(double lat);
-OPENADIRU_API double normalize_longitude(double lon);
-OPENADIRU_API double normalize_azimuth(double azimuth, bool positiveOnly);
+[[nodiscard]] OPENADIRU_API double modulo_double(double dividend, double divisor, bool sameSignAsDivisor);
+[[nodiscard]] OPENADIRU_API int    get_sign(double val);
+[[nodiscard]] OPENADIRU_API double normalize_latitude(double lat);
+[[nodiscard]] OPENADIRU_API double normalize_longitude(double lon);
+[[nodiscard]] OPENADIRU_API double normalize_azimuth(double azimuth, bool positiveOnly);
 
 #ifdef __cplusplus
 }

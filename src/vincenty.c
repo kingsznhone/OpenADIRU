@@ -1,13 +1,12 @@
 #include "openadiru/vincenty.h"
 #include "openadiru/converter.h"
 #include <math.h>
-#include <stdbool.h>
 
-static const double EPSILON16 = 2.220446049250313E-16;
-static const double WGS84_A = 6378137.0;
-static const double WGS84_B = 6356752.314245;
-static const double WGS84_F = 1.0 / 298.257223563;
-static const int VINCENTY_MAXITERATIONS = 100;
+static constexpr double EPSILON16 = 2.220446049250313E-16;
+static constexpr double WGS84_A   = 6'378'137.0;
+static constexpr double WGS84_B   = 6'356'752.314245;
+static constexpr double WGS84_F   = 1.0 / 298.257223563;
+static constexpr int VINCENTY_MAXITERATIONS = 100;
 
 double VincentyDirLat(double lat, double lon, double azimuth, double distance) {
     struct DirectParams p = VincentyDir(lat, lon, azimuth, distance);
@@ -43,7 +42,7 @@ double VincentyDirRevAzimuth(double lat, double lon, double azimuth, double dist
 }
 
 struct DirectParams VincentyDir(double lat, double lon, double azimuth, double distance) {
-    struct DirectParams p = {0};
+    struct DirectParams p = {};
 
     const double phi1 = ToRadians(lat);
     p.lambda1 = ToRadians(lon);
@@ -122,7 +121,7 @@ double VincentyInvRevAzimuth(double lat1, double lon1, double lat2, double lon2,
 }
 
 struct InverseParams VincentyInv(double lat1, double lon1, double lat2, double lon2) {
-    struct InverseParams p = {0};
+    struct InverseParams p = {};
     double sinSigma = 0.0;
     double cosSigma = 0.0;
     double sinAlpha = 0.0;
