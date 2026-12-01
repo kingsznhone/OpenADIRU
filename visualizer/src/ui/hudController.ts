@@ -1,13 +1,21 @@
 import {
   createIcons,
+  Gauge,
   Globe,
+  Lock,
   Pause,
   Plus,
   Radar,
+  Radio,
+  RefreshCw,
   RotateCcw,
   ShieldAlert,
   Snowflake,
+  Thermometer,
+  TrendingUp,
+  TriangleAlert,
   WifiOff,
+  Wind,
 } from 'lucide';
 import {
   adcStatusLabel,
@@ -65,6 +73,11 @@ function formatClock(sec: number): string {
   return `T+ ${hh}:${mm}:${ss}`;
 }
 
+function formatMeters(m: number): string {
+  const a = Math.abs(m);
+  return a >= 1000 ? `${(a / 1000).toFixed(2)}km` : `${a.toFixed(1)}m`;
+}
+
 function setPill(node: HTMLElement, text: string, level: 'ok' | 'warn' | 'err'): void {
   node.textContent = text;
   node.className = `pill ${level === 'ok' ? 'pill-ok' : level === 'warn' ? 'pill-warn' : 'pill-err'}`;
@@ -85,6 +98,7 @@ export class HudController {
   private readonly langBtn = el<HTMLButtonElement>('btn-lang');
   private readonly langLabel = el('lang-label');
   private readonly spawnRouteSelect = el<HTMLSelectElement>('spawn-route-select');
+  private readonly faultButtons: HTMLButtonElement[];
 
   private lastFleetCount = -1;
   private lastSimTime = 0;
@@ -96,7 +110,24 @@ export class HudController {
 
   constructor(private readonly cb: HudCallbacks) {
     createIcons({
-      icons: { Radar, Pause, RotateCcw, Plus, WifiOff, ShieldAlert, Snowflake, Globe },
+      icons: {
+        Radar,
+        Pause,
+        RotateCcw,
+        Plus,
+        WifiOff,
+        ShieldAlert,
+        Snowflake,
+        Globe,
+        TrendingUp,
+        Radio,
+        RefreshCw,
+        Lock,
+        Gauge,
+        Thermometer,
+        TriangleAlert,
+        Wind,
+      },
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-scale]').forEach((btn) => {
@@ -126,18 +157,16 @@ export class HudController {
       }
     });
 
-    el('btn-gps-out').addEventListener('click', () => {
-      if (!this.currentSelected) return;
-      this.cb.onSetFault(FaultType.GpsOutage, (this.currentSelected.faultMask & 1) === 0);
-    });
-    el('btn-gps-spoof').addEventListener('click', () => {
-      if (!this.currentSelected) return;
-      this.cb.onSetFault(FaultType.GpsSpoof, (this.currentSelected.faultMask & 2) === 0);
-    });
-    el('btn-pitot-ice').addEventListener('click', () => {
-      if (!this.currentSelected) return;
-      this.cb.onSetFault(FaultType.PitotIce, (this.currentSelected.faultMask & 4) === 0);
-    });
+    this.faultButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-fault]'));
+    for (const btn of this.faultButtons) {
+      btn.addEventListener('click', () => {
+        if (!this.currentSelected) return;
+        const fault = Number(btn.dataset.fault) as FaultType;
+        const bit = 1 << fault;
+        this.cb.onSetFault(fault, (this.currentSelected.faultMask & bit) === 0);
+      });
+    }
+
     el('btn-imu-grade').addEventListener('click', () => this.cb.onToggleImuGrade());
 
     this.qnhSlider.addEventListener('input', () => {
@@ -156,7 +185,7 @@ export class HudController {
 
     this.followChk.addEventListener('change', () => this.cb.onToggleFollow(this.followChk.checked));
 
-    // Apply initial localized labels & tooltip content synchronously
+    // Apply initial localized labels & tooltip content synchronously before tooltip ARIA wiring
     setLang(getLang());
     this.applyLanguage();
   }
@@ -185,7 +214,6 @@ export class HudController {
       tip.append(titleDiv, bodyDiv);
     });
 
-    // Sync scale label & wasm badge text
     const scaleText = this.currentScale === 0 ? t('paused') : `${this.currentScale}x`;
     this.scaleLabel.textContent = scaleText;
     syncSliderCSS(this.scaleSlider, scaleText);
@@ -292,6 +320,7 @@ export class HudController {
     drawPFD(this.pfdCanvas, ac);
     drawWindCompass(this.windCanvas, ac);
 
+    // ---- ZONE 1: OpenADIRU Core Outputs ----
     setPill(
       el('iru-status-pill'),
       iruStatusLabel(ac.iruStatus),
@@ -299,11 +328,7 @@ export class HudController {
     );
     el('v-iru-lat').textContent = `${ac.iruLat.toFixed(5)}°`;
     el('v-iru-lon').textContent = `${ac.iruLon.toFixed(5)}°`;
-    el('v-true-lat').textContent = `${ac.trueLat.toFixed(5)}°`;
-    el('v-true-lon').textContent = `${ac.trueLon.toFixed(5)}°`;
-    const posErrEl = el('v-pos-err');
-    posErrEl.textContent = ac.posErr > 1000 ? `${(ac.posErr / 1000).toFixed(3)} km` : `${ac.posErr.toFixed(2)} m`;
-    posErrEl.style.color = ac.posErr > 20 ? '#f87171' : '#6ee7b7';
+    el('v-iru-alt').textContent = `${Math.round(ac.iruAlt)} m`;
     el('v-pos-sig').textContent = `${ac.posHSigma.toFixed(2)} m`;
     el('v-att').textContent = `${ac.iruRoll.toFixed(1)}° / ${ac.iruPitch.toFixed(1)}°`;
     el('v-hdg').textContent = `${ac.iruHdgTrue.toFixed(1)}° / ${ac.iruHdgMag.toFixed(1)}°`;
@@ -322,22 +347,56 @@ export class HudController {
     el('v-pa').textContent = `${Math.round(ac.adcPa * M_TO_FT)} ft`;
     el('v-baro').textContent = `${Math.round(ac.adcBaroAlt * M_TO_FT)} ft`;
     el('v-vsi').textContent = `${ac.adcVsi >= 0 ? '+' : ''}${Math.round(ac.adcVsi * MPS_TO_FPM)} fpm`;
-    el('v-mach').textContent = (ac.adcValidFlags & 2) ? `M${ac.adcMach.toFixed(3)} / ${ac.adcAoa.toFixed(1)}°` : t('fault');
-    el('v-spd').textContent = (ac.adcValidFlags & 2)
-      ? `${Math.round(ac.adcCas * MPS_TO_KT)} / ${Math.round(ac.adcTas * MPS_TO_KT)} kt`
+
+    const hasAirspeed = (ac.adcValidFlags & 2) !== 0;
+    const hasTempTas = (ac.adcValidFlags & 4) !== 0;
+    const aoaEl = el('v-mach');
+    aoaEl.textContent = hasAirspeed ? `M${ac.adcMach.toFixed(3)} / ${ac.adcAoa.toFixed(1)}°` : `${t('fault')} / ${ac.adcAoa.toFixed(1)}°`;
+    aoaEl.style.color = ac.adcAoa > 16 || !hasAirspeed ? '#fbbf24' : '#f8fafc';
+
+    el('v-spd').textContent = hasAirspeed
+      ? `${Math.round(ac.adcCas * MPS_TO_KT)} / ${hasTempTas ? Math.round(ac.adcTas * MPS_TO_KT) : '--'} kt`
       : t('fault');
-    el('v-temp').textContent = (ac.adcValidFlags & 4)
+
+    const tempEl = el('v-temp');
+    tempEl.textContent = hasTempTas
       ? `${(ac.adcSat - 273.15).toFixed(1)} / ${(ac.adcTat - 273.15).toFixed(1)} °C`
-      : '--';
+      : t('fault');
+    tempEl.style.color = hasTempTas ? '#f8fafc' : '#fbbf24';
 
-    el('v-wind').textContent = `${(ac.windSpd * MPS_TO_KT).toFixed(1)} kt @ ${Math.round(ac.windDirTrue)}°T`;
-    el('v-wind-true-cmp').textContent = `${t('trueWindPrefix')} ${(ac.trueWindSpd * MPS_TO_KT).toFixed(0)}kt/${Math.round(ac.trueWindDir)}°`;
-    el('v-hw').textContent = `${(ac.headwind * MPS_TO_KT).toFixed(1)} kt`;
-    el('v-xw').textContent = `${(ac.crosswind * MPS_TO_KT).toFixed(1)} kt`;
+    const windValid = hasTempTas && hasAirspeed;
+    setPill(el('wind-status-pill'), windValid ? t('windValid') : t('windLost'), windValid ? 'ok' : 'warn');
+    el('v-wind').textContent = windValid ? `${(ac.windSpd * MPS_TO_KT).toFixed(1)} kt @ ${Math.round(ac.windDirTrue)}°T` : '--';
+    el('v-hw').textContent = windValid ? `${(ac.headwind * MPS_TO_KT).toFixed(1)} kt` : '--';
+    el('v-xw').textContent = windValid ? `${(ac.crosswind * MPS_TO_KT).toFixed(1)} kt` : '--';
 
-    el('btn-gps-out').classList.toggle('active', (ac.faultMask & 1) !== 0);
-    el('btn-gps-spoof').classList.toggle('active', (ac.faultMask & 2) !== 0);
-    el('btn-pitot-ice').classList.toggle('active', (ac.faultMask & 4) !== 0);
+    // ---- ZONE 2: External Simulator Ground Truth & Verification Errors ----
+    el('v-true-lat').textContent = `${ac.trueLat.toFixed(5)}°`;
+    el('v-true-lon').textContent = `${ac.trueLon.toFixed(5)}°`;
+
+    const posErrEl = el('v-pos-err');
+    posErrEl.textContent = ac.posErr > 1000 ? `${(ac.posErr / 1000).toFixed(3)} km` : `${ac.posErr.toFixed(2)} m`;
+    posErrEl.style.color = ac.posErr > 20 ? '#f87171' : '#6ee7b7';
+
+    const iruAltErr = Math.abs(ac.iruAlt - ac.trueAlt);
+    const baroAltErr = Math.abs(ac.adcBaroAlt - ac.trueAlt);
+    const altErrEl = el('v-alt-err');
+    altErrEl.textContent = `${formatMeters(iruAltErr)} / ${formatMeters(baroAltErr)}`;
+    altErrEl.style.color = iruAltErr > 30 || baroAltErr > 80 ? '#f87171' : '#6ee7b7';
+
+    const rollErr = Math.abs(ac.iruRoll - ac.trueRoll);
+    const pitchErr = Math.abs(ac.iruPitch - ac.truePitch);
+    const attErrEl = el('v-att-err');
+    attErrEl.textContent = `${rollErr.toFixed(2)}° / ${pitchErr.toFixed(2)}°`;
+    attErrEl.style.color = rollErr > 2.0 || pitchErr > 2.0 ? '#f87171' : '#6ee7b7';
+
+    el('v-true-wind').textContent = `${(ac.trueWindSpd * MPS_TO_KT).toFixed(1)} kt @ ${Math.round(ac.trueWindDir)}°T`;
+
+    // ---- ZONE 3: Fault Buttons & QNH ----
+    for (const btn of this.faultButtons) {
+      const bit = 1 << Number(btn.dataset.fault);
+      btn.classList.toggle('active', (ac.faultMask & bit) !== 0);
+    }
     el('btn-imu-grade').textContent = `${t('btnImuPrefix')}: ${ac.isMems ? 'MEMS' : 'RLG'}`;
 
     if (document.activeElement !== this.qnhSlider) {

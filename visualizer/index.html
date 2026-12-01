@@ -75,6 +75,12 @@
         <canvas id="pfd-canvas"></canvas>
       </div>
 
+      <!-- ZONE 1: OpenADIRU Algorithm Core Outputs (pure libopenadiru outputs, zero truth knowledge) -->
+      <div class="zone-banner zone-core">
+        <span class="zone-dot"></span>
+        <span data-i18n="zoneCore">OpenADIRU 算法核心输出 (libopenadiru)</span>
+      </div>
+
       <div class="card-block">
         <div class="card-title">
           <span data-i18n="cardIru">IRU · 15-State ESKF + WMM-2025</span>
@@ -92,19 +98,9 @@
             <span class="v" id="v-iru-lon">--</span>
           </div>
           <div class="kv">
-            <button type="button" class="k metric-trigger" interestfor="tip-true-lat" popovertarget="tip-true-lat" popovertargetaction="show" data-i18n="kTrueLat">True Lat</button>
-            <div id="tip-true-lat" popover="hint" class="metric-tooltip"></div>
-            <span class="v" id="v-true-lat">--</span>
-          </div>
-          <div class="kv">
-            <button type="button" class="k metric-trigger" interestfor="tip-true-lon" popovertarget="tip-true-lon" popovertargetaction="show" data-i18n="kTrueLon">True Lon</button>
-            <div id="tip-true-lon" popover="hint" class="metric-tooltip"></div>
-            <span class="v" id="v-true-lon">--</span>
-          </div>
-          <div class="kv">
-            <button type="button" class="k metric-trigger" interestfor="tip-pos-err" popovertarget="tip-pos-err" popovertargetaction="show" data-i18n="kPosErr">Pos Error</button>
-            <div id="tip-pos-err" popover="hint" class="metric-tooltip"></div>
-            <span class="v" id="v-pos-err">--</span>
+            <button type="button" class="k metric-trigger" interestfor="tip-iru-alt" popovertarget="tip-iru-alt" popovertargetaction="show" data-i18n="kIruAlt">IRU Alt</button>
+            <div id="tip-iru-alt" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-iru-alt">--</span>
           </div>
           <div class="kv">
             <button type="button" class="k metric-trigger" interestfor="tip-eskf-sigma" popovertarget="tip-eskf-sigma" popovertargetaction="show" data-i18n="kEskfSigma">ESKF 1σ</button>
@@ -181,7 +177,7 @@
       <div class="card-block">
         <div class="card-title">
           <span data-i18n="cardWind">Wind Triangle (IRU + ADR)</span>
-          <span id="v-wind-true-cmp" style="color:var(--muted);font-family:var(--mono);font-size:10px;">--</span>
+          <span id="wind-status-pill" class="pill pill-ok">VALID</span>
         </div>
         <div class="wind-row">
           <canvas id="wind-canvas"></canvas>
@@ -205,18 +201,85 @@
         </div>
       </div>
 
+      <!-- ZONE 2: External Simulator Ground Truth & Verification Errors -->
+      <div class="zone-banner zone-sim">
+        <span class="zone-dot"></span>
+        <span data-i18n="zoneSim">仿真真值与外部误差评估 (SIM ORACLE)</span>
+      </div>
+
+      <div class="card-block card-sim-truth">
+        <div class="kv-grid">
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-true-lat" popovertarget="tip-true-lat" popovertargetaction="show" data-i18n="kTrueLat">True Lat</button>
+            <div id="tip-true-lat" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-true-lat">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-true-lon" popovertarget="tip-true-lon" popovertargetaction="show" data-i18n="kTrueLon">True Lon</button>
+            <div id="tip-true-lon" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-true-lon">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-pos-err" popovertarget="tip-pos-err" popovertargetaction="show" data-i18n="kPosErr">Pos Error</button>
+            <div id="tip-pos-err" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-pos-err">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-alt-err" popovertarget="tip-alt-err" popovertargetaction="show" data-i18n="kAltErr">Alt Err (IRU/Baro)</button>
+            <div id="tip-alt-err" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-alt-err">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-att-err" popovertarget="tip-att-err" popovertargetaction="show" data-i18n="kAttErr">Att Err (R/P)</button>
+            <div id="tip-att-err" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-att-err">--</span>
+          </div>
+          <div class="kv">
+            <button type="button" class="k metric-trigger" interestfor="tip-true-wind" popovertarget="tip-true-wind" popovertargetaction="show" data-i18n="kTrueWind">True Wind</button>
+            <div id="tip-true-wind" popover="hint" class="metric-tooltip"></div>
+            <span class="v" id="v-true-wind">--</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ZONE 3: Fault Injection & Sensor Controls -->
       <div class="card-block">
         <div class="card-title"><span data-i18n="cardFaults">Fault Injection &amp; Sensor Controls</span></div>
+
+        <div class="fault-group-label" data-i18n="fgIru">IRU / GNSS 故障</div>
         <div class="fault-grid">
-          <button type="button" class="btn danger" id="btn-gps-out" interestfor="tip-gps-out"><i data-lucide="wifi-off"></i><span data-i18n="btnGpsOut">GPS Outage</span></button>
-          <button type="button" class="btn danger" id="btn-gps-spoof" interestfor="tip-gps-spoof"><i data-lucide="shield-alert"></i><span data-i18n="btnGpsSpoof">GPS 500m Spoof</span></button>
-          <button type="button" class="btn danger" id="btn-pitot-ice" interestfor="tip-pitot-ice"><i data-lucide="snowflake"></i><span data-i18n="btnPitotIce">Pitot Icing</span></button>
+          <button type="button" class="btn danger" data-fault="0" interestfor="tip-gps-out"><i data-lucide="wifi-off"></i><span data-i18n="btnGpsOut">GPS 失锁</span></button>
+          <button type="button" class="btn danger" data-fault="1" interestfor="tip-gps-spoof"><i data-lucide="shield-alert"></i><span data-i18n="btnGpsSpoof">500m 阶跃欺骗</span></button>
+          <button type="button" class="btn danger" data-fault="7" interestfor="tip-gps-ramp"><i data-lucide="trending-up"></i><span data-i18n="btnGpsRamp">慢速拉偏欺骗</span></button>
+          <button type="button" class="btn danger" data-fault="9" interestfor="tip-gnss-jam"><i data-lucide="radio"></i><span data-i18n="btnGnssJam">GNSS 强干扰</span></button>
+          <button type="button" class="btn danger" data-fault="8" interestfor="tip-gyro-run"><i data-lucide="refresh-cw"></i><span data-i18n="btnGyroRun">陀螺突发漂移</span></button>
           <button type="button" class="btn" id="btn-imu-grade" interestfor="tip-imu-grade">IMU: RLG</button>
         </div>
+
+        <div class="fault-group-label" data-i18n="fgAdr">ADR / 大气探头故障</div>
+        <div class="fault-grid">
+          <button type="button" class="btn danger" data-fault="2" interestfor="tip-pitot-ice"><i data-lucide="snowflake"></i><span data-i18n="btnPitotIce">皮托管结冰</span></button>
+          <button type="button" class="btn danger" data-fault="4" interestfor="tip-pitot-trap"><i data-lucide="lock"></i><span data-i18n="btnPitotTrap">皮托管全堵</span></button>
+          <button type="button" class="btn danger" data-fault="3" interestfor="tip-static-blk"><i data-lucide="gauge"></i><span data-i18n="btnStaticBlk">静压孔堵塞</span></button>
+          <button type="button" class="btn danger" data-fault="5" interestfor="tip-tat-flt"><i data-lucide="thermometer"></i><span data-i18n="btnTatFlt">总温探头故障</span></button>
+          <button type="button" class="btn danger" data-fault="6" interestfor="tip-aoa-jam"><i data-lucide="triangle-alert"></i><span data-i18n="btnAoaJam">迎角叶片卡死</span></button>
+          <button type="button" class="btn warn-btn" data-fault="10" interestfor="tip-wind-shear"><i data-lucide="wind"></i><span data-i18n="btnWindShear">突发强风切变</span></button>
+        </div>
+
+        <!-- Hint popovers placed outside grid tracks -->
         <div id="tip-gps-out" popover="hint" class="metric-tooltip"></div>
         <div id="tip-gps-spoof" popover="hint" class="metric-tooltip"></div>
-        <div id="tip-pitot-ice" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-gps-ramp" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-gnss-jam" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-gyro-run" popover="hint" class="metric-tooltip"></div>
         <div id="tip-imu-grade" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-pitot-ice" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-pitot-trap" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-static-blk" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-tat-flt" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-aoa-jam" popover="hint" class="metric-tooltip"></div>
+        <div id="tip-wind-shear" popover="hint" class="metric-tooltip"></div>
+
         <div class="qnh-row">
           <button type="button" class="k metric-trigger" interestfor="tip-qnh" popovertarget="tip-qnh" popovertargetaction="show" data-i18n="qnhLabel">QNH</button>
           <div id="tip-qnh" popover="hint" class="metric-tooltip"></div>

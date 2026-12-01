@@ -30,14 +30,30 @@ typedef enum SimAircraftType : int32_t {
     SIM_AC_SR71    = 4  /* High-altitude supersonic reconnaissance (~24.4 km, Mach 3.2, RLG) */
 } SimAircraftType;
 
+typedef enum SimFaultBit : uint32_t {
+    SIM_FLT_GPS_OUTAGE    = (1u << 0),
+    SIM_FLT_GPS_SPOOF     = (1u << 1),
+    SIM_FLT_PITOT_ICE     = (1u << 2),
+    SIM_FLT_STATIC_BLOCK  = (1u << 3),
+    SIM_FLT_PITOT_TRAPPED = (1u << 4),
+    SIM_FLT_TAT_FAULT     = (1u << 5),
+    SIM_FLT_AOA_JAM       = (1u << 6),
+    SIM_FLT_GPS_RAMP      = (1u << 7),
+    SIM_FLT_GYRO_RUNAWAY  = (1u << 8),
+    SIM_FLT_GNSS_JAMMING  = (1u << 9),
+    SIM_FLT_WIND_SHEAR    = (1u << 10)
+} SimFaultBit;
+
 typedef struct SimAircraft {
     bool            active;
     SimRouteType    route_type;
     SimAircraftType aircraft_type;
     bool            is_mems;
-    bool         fault_gps_outage;
-    bool         fault_gps_spoof;
-    bool         fault_pitot_ice;
+    uint32_t        fault_mask;
+    double          frozen_ps_pa;
+    double          frozen_pt_pa;
+    double          frozen_aoa_deg;
+    double          spoof_ramp_m;
 
     /* Route parameters & initial anchor for exact planned-path sampling */
     double base_speed_mps;
@@ -57,7 +73,8 @@ typedef struct SimAircraft {
     double lat_rad;
     double lon_rad;
     double alt_m;
-    double hdg_rad;
+    double hdg_rad;      /* Planned ground track angle */
+    double crab_rad;     /* Aerodynamic crab angle (nose_hdg = track + crab) */
     double roll_rad;
     double pitch_rad;
     double vh_mps;
@@ -250,6 +267,31 @@ static void eval_route_kinematics_at(SimRouteType route_type,
     *yaw_rate_out = yaw_rate;
 }
 
+static void eval_wind_at(const SimAircraft *ac, double lat_rad, double lon_rad, double alt_m,
+                         double trk_rad, double *wn_to, double *we_to) {
+    global_wind_to(lat_rad, lon_rad, alt_m, wn_to, we_to);
+    if (ac->fault_mask & SIM_FLT_WIND_SHEAR) {
+        /* Sudden 75 kt crosswind + gusting headwind microburst shear */
+        double cross_n = -sin(trk_rad);
+        double cross_e =  cos(trk_rad);
+        double along_n =  cos(trk_rad);
+        double along_e =  sin(trk_rad);
+        double gust = 18.0 * sin(0.35 * g_sim_time_s);
+        *wn_to += 38.0 * cross_n + gust * along_n;
+        *we_to += 38.0 * cross_e + gust * along_e;
+    }
+}
+
+static double compute_crab_rad(double vh, double trk_rad, double wn_to, double we_to) {
+    double va_n = vh * cos(trk_rad) - wn_to;
+    double va_e = vh * sin(trk_rad) - we_to;
+    if (hypot(va_n, va_e) < 10.0) return 0.0;
+    double crab = geo_wrap_rad_pi(atan2(va_e, va_n) - trk_rad);
+    if (crab >  0.45) crab =  0.45;
+    if (crab < -0.45) crab = -0.45;
+    return crab;
+}
+
 static void init_aircraft_adiru(SimAircraft *ac) {
     IRU_Config iru_cfg = {};
     if (ac->is_mems) {
@@ -278,16 +320,16 @@ static void init_aircraft_adiru(SimAircraft *ac) {
         .vel_ned = {ac->vh_mps * cos(ac->hdg_rad), ac->vh_mps * sin(ac->hdg_rad), ac->vd_mps},
         .roll_deg  = ac->roll_rad * RAD2DEG + att_err * 0.5,
         .pitch_deg = ac->pitch_rad * RAD2DEG - att_err * 0.4,
-        .heading_deg = geo_wrap_deg_360(ac->hdg_rad * RAD2DEG + att_err * 1.2),
+        .heading_deg = geo_wrap_deg_360((ac->hdg_rad + ac->crab_rad) * RAD2DEG + att_err * 1.2),
         .heading_is_magnetic = false
     };
     (void)iru_init(&ac->iru, &iru_cfg, &init);
 
     ADC_Config adc_cfg = {};
     adc_config_default(&adc_cfg);
-    adc_cfg.pressure_lpf_tau_s = 0.08;
-    adc_cfg.vsi_lpf_tau_s = 0.4;
-    adc_cfg.cas_rate_lpf_tau_s = 0.4;
+    adc_cfg.pressure_lpf_tau_s = 0.25;
+    adc_cfg.vsi_lpf_tau_s = 1.5;
+    adc_cfg.cas_rate_lpf_tau_s = 1.5;
     (void)adc_init(&ac->adc, &adc_cfg);
 
     ac->gnss_accum_s = 0.0;
@@ -351,6 +393,10 @@ static int add_aircraft(SimAircraftType ac_type, SimRouteType route, double lat_
     if (ac->pitch_rad >  0.35) ac->pitch_rad =  0.35;
     if (ac->pitch_rad < -0.35) ac->pitch_rad = -0.35;
 
+    double wn0, we0;
+    eval_wind_at(ac, ac->lat_rad, ac->lon_rad, ac->alt_m, ac->hdg_rad, &wn0, &we0);
+    ac->crab_rad = compute_crab_rad(ac->vh_mps, ac->hdg_rad, wn0, we0);
+
     init_aircraft_adiru(ac);
     return idx;
 }
@@ -380,24 +426,32 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     double roll_rate  = (target_roll - ac->roll_rad) / 0.6;
     double pitch_rate = (target_pitch - ac->pitch_rad) / 0.6;
 
-    double hdg_mid   = ac->hdg_rad   + 0.5 * yaw_rate * dt;
+    double trk_mid   = ac->hdg_rad   + 0.5 * yaw_rate * dt;
     double roll_mid  = ac->roll_rad  + 0.5 * roll_rate * dt;
     double pitch_mid = ac->pitch_rad + 0.5 * pitch_rate * dt;
 
-    double q_mid[4];
-    geo_euler_to_quat(roll_mid, pitch_mid, hdg_mid, q_mid);
+    /* Real aerodynamic wind crabbing: fuselage crabs into wind so ground track stays on planned route */
+    double wn_to, we_to;
+    eval_wind_at(ac, ac->lat_rad, ac->lon_rad, ac->alt_m, trk_mid, &wn_to, &we_to);
+    double target_crab = compute_crab_rad(vh, trk_mid, wn_to, we_to);
+    double crab_rate   = geo_wrap_rad_pi(target_crab - ac->crab_rad) / 1.4;
+    double nose_hdg_mid  = trk_mid + ac->crab_rad + 0.5 * crab_rate * dt;
+    double nose_yaw_rate = yaw_rate + crab_rate;
 
-    double v_mid[3] = {vh * cos(hdg_mid), vh * sin(hdg_mid), vd};
+    double q_mid[4];
+    geo_euler_to_quat(roll_mid, pitch_mid, nose_hdg_mid, q_mid);
+
+    double v_mid[3] = {vh * cos(trk_mid), vh * sin(trk_mid), vd};
     double a_mid[3] = {
-        vh_dot * cos(hdg_mid) - vh * yaw_rate * sin(hdg_mid),
-        vh_dot * sin(hdg_mid) + vh * yaw_rate * cos(hdg_mid),
+        vh_dot * cos(trk_mid) - vh * yaw_rate * sin(trk_mid),
+        vh_dot * sin(trk_mid) + vh * yaw_rate * cos(trk_mid),
         vd_dot
     };
 
     double omega_nb_b[3] = {
-        roll_rate - yaw_rate * sin(pitch_mid),
-        pitch_rate * cos(roll_mid) + yaw_rate * sin(roll_mid) * cos(pitch_mid),
-        -pitch_rate * sin(roll_mid) + yaw_rate * cos(roll_mid) * cos(pitch_mid)
+        roll_rate - nose_yaw_rate * sin(pitch_mid),
+        pitch_rate * cos(roll_mid) + nose_yaw_rate * sin(roll_mid) * cos(pitch_mid),
+        -pitch_rate * sin(roll_mid) + nose_yaw_rate * cos(roll_mid) * cos(pitch_mid)
     };
 
     double gi[3], ai[3];
@@ -406,13 +460,20 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     double g_std = ac->iru.cfg.gyro_noise_rad_s_sqrthz / sqrt(dt);
     double a_std = ac->iru.cfg.accel_noise_m_s2_sqrthz / sqrt(dt);
     IRU_ImuSample imu = {.timestamp_us = t_us, .mode = IRU_IMU_MODE_RATE, .dt_s = dt};
+    double runaway_g[3] = {0.0, 0.0, 0.0};
+    if (ac->fault_mask & SIM_FLT_GYRO_RUNAWAY) {
+        /* Sudden 0.46 deg/s roll & 0.29 deg/s yaw gyro bias runaway */
+        runaway_g[0] =  0.008;
+        runaway_g[2] = -0.005;
+    }
     for (int i = 0; i < 3; ++i) {
-        imu.gyro[i]  = gi[i] + ac->true_bg[i] + g_std * rng_normal();
+        imu.gyro[i]  = gi[i] + ac->true_bg[i] + runaway_g[i] + g_std * rng_normal();
         imu.accel[i] = ai[i] + ac->true_ba[i] + a_std * rng_normal();
     }
     (void)iru_feed_imu(&ac->iru, &imu);
 
     ac->hdg_rad   = geo_wrap_rad_2pi(ac->hdg_rad + yaw_rate * dt);
+    ac->crab_rad  = geo_wrap_rad_pi(ac->crab_rad + crab_rate * dt);
     ac->roll_rad  += roll_rate * dt;
     ac->pitch_rad += pitch_rate * dt;
     ac->vh_mps    = vh;
@@ -424,28 +485,54 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     if (ac->lat_rad < -89.5 * DEG2RAD) ac->lat_rad = -89.5 * DEG2RAD;
     ac->lon_rad = geo_wrap_rad_pi(ac->lon_rad + v_mid[1] / ((rn + ac->alt_m) * cos_lat) * dt);
 
+    if (ac->fault_mask & SIM_FLT_GPS_RAMP) {
+        /* Slow 4.0 m/s ramp drift designed to slip under chi-squared innovation gate */
+        ac->spoof_ramp_m += 4.0 * dt;
+    } else {
+        ac->spoof_ramp_m = 0.0;
+    }
+
     /* 1 Hz GNSS aiding */
     ac->gnss_accum_s += dt;
     if (ac->gnss_accum_s >= 1.0 - 1.0e-6) {
         ac->gnss_accum_s = 0.0;
-        if (!ac->fault_gps_outage) {
-            double h_sig = 1.8, v_sig = 2.5, vel_sig = 0.12;
-            double spoof_lat = ac->fault_gps_spoof ? 0.005 : 0.0;
+        bool gps_out = (ac->fault_mask & SIM_FLT_GPS_OUTAGE) != 0;
+        bool jamming = (ac->fault_mask & SIM_FLT_GNSS_JAMMING) != 0;
+        bool dropped = jamming && (rng_uniform() < 0.45);
+        if (!gps_out && !dropped) {
+            double h_sig   = jamming ? 55.0 : 1.8;
+            double v_sig   = jamming ? 70.0 : 2.5;
+            double vel_sig = jamming ? 2.6  : 0.12;
+            double spoof_lat = (ac->fault_mask & SIM_FLT_GPS_SPOOF) ? 0.005 : 0.0;
+            double ramp_lat  = (ac->spoof_ramp_m * 0.7071) / (rm + ac->alt_m) * RAD2DEG;
+            double ramp_lon  = (ac->spoof_ramp_m * 0.7071) / ((rn + ac->alt_m) * cos_lat) * RAD2DEG;
+            double ramp_vel  = (ac->fault_mask & SIM_FLT_GPS_RAMP) ? (4.0 * 0.7071) : 0.0;
             IRU_GnssSample gps = {
                 .timestamp_us = t_us,
                 .valid_flags = IRU_GNSS_HAS_POS | IRU_GNSS_HAS_ALT | IRU_GNSS_HAS_VEL,
-                .lat_deg = ac->lat_rad * RAD2DEG + spoof_lat + (h_sig * rng_normal()) / (rm + ac->alt_m) * RAD2DEG,
-                .lon_deg = ac->lon_rad * RAD2DEG + (h_sig * rng_normal()) / ((rn + ac->alt_m) * cos_lat) * RAD2DEG,
+                .lat_deg = ac->lat_rad * RAD2DEG + spoof_lat + ramp_lat + (h_sig * rng_normal()) / (rm + ac->alt_m) * RAD2DEG,
+                .lon_deg = ac->lon_rad * RAD2DEG + ramp_lon + (h_sig * rng_normal()) / ((rn + ac->alt_m) * cos_lat) * RAD2DEG,
                 .alt_m   = ac->alt_m + v_sig * rng_normal(),
                 .vel_ned = {
-                    vh * cos(ac->hdg_rad) + vel_sig * rng_normal(),
-                    vh * sin(ac->hdg_rad) + vel_sig * rng_normal(),
+                    vh * cos(ac->hdg_rad) + ramp_vel + vel_sig * rng_normal(),
+                    vh * sin(ac->hdg_rad) + ramp_vel + vel_sig * rng_normal(),
                     vd + vel_sig * rng_normal()
                 },
                 .h_acc_m = h_sig, .v_acc_m = v_sig, .vel_acc_mps = vel_sig
             };
             (void)iru_feed_gnss(&ac->iru, &gps);
         }
+
+        /* 1 Hz Flux-Valve Magnetometer aiding (automatically rejected by OpenADIRU in polar BOZ) */
+        double true_hdg_deg = geo_wrap_deg_360((ac->hdg_rad + ac->crab_rad) * RAD2DEG);
+        double var_deg = iru_get_magnetic_offset_ex(ac->lon_rad * RAD2DEG, ac->lat_rad * RAD2DEG,
+                                                    ac->alt_m, ac->iru.cfg.decimal_year);
+        IRU_MagSample mag = {
+            .timestamp_us = t_us,
+            .heading_mag_deg = geo_wrap_deg_360(true_hdg_deg - var_deg + 1.2 * rng_normal()),
+            .heading_acc_deg = 2.0
+        };
+        (void)iru_feed_mag(&ac->iru, &mag);
     }
 
     /* 10 Hz Air Data probe synthesis */
@@ -455,13 +542,13 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
         double ps_true, sat_true;
         isa_atmosphere(ac->alt_m, &ps_true, &sat_true);
 
-        double wn_to, we_to;
-        global_wind_to(ac->lat_rad, ac->lon_rad, ac->alt_m, &wn_to, &we_to);
-        ac->last_true_wind_spd = hypot(wn_to, we_to);
-        ac->last_true_wind_dir = geo_wrap_deg_360(atan2(-we_to, -wn_to) * RAD2DEG);
+        double wn_adc, we_adc;
+        eval_wind_at(ac, ac->lat_rad, ac->lon_rad, ac->alt_m, ac->hdg_rad, &wn_adc, &we_adc);
+        ac->last_true_wind_spd = hypot(wn_adc, we_adc);
+        ac->last_true_wind_dir = geo_wrap_deg_360(atan2(-we_adc, -wn_adc) * RAD2DEG);
 
-        double va_n = vh * cos(ac->hdg_rad) - wn_to;
-        double va_e = vh * sin(ac->hdg_rad) - we_to;
+        double va_n = vh * cos(ac->hdg_rad) - wn_adc;
+        double va_e = vh * sin(ac->hdg_rad) - we_adc;
         double tas_true = hypot(va_n, va_e);
         if (tas_true < 20.0) tas_true = 20.0;
         ac->last_true_tas = tas_true;
@@ -483,17 +570,42 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
             ? (3.2 + 2.0 * fabs(sin(ac->roll_rad)) + 0.12 * rng_normal())
             : (2.0 + 3.5 * fabs(sin(ac->roll_rad)) + 0.15 * rng_normal());
 
-        if (ac->fault_pitot_ice) {
-            pt_true = ps_true - 450.0;
+        /* Apply probe-level ADR faults */
+        double ps_meas = ps_true;
+        double pt_meas = pt_true;
+        double aoa_meas = aoa_true;
+
+        if (ac->fault_mask & SIM_FLT_STATIC_BLOCK) {
+            if (ac->frozen_ps_pa <= 0.0) ac->frozen_ps_pa = ps_true;
+            ps_meas = ac->frozen_ps_pa;
+        }
+        if (ac->fault_mask & SIM_FLT_PITOT_TRAPPED) {
+            if (ac->frozen_pt_pa <= 0.0) ac->frozen_pt_pa = pt_true;
+            pt_meas = ac->frozen_pt_pa;
+        }
+        if (ac->fault_mask & SIM_FLT_PITOT_ICE) {
+            pt_meas = ps_meas - 450.0;
+        }
+        if (ac->fault_mask & SIM_FLT_AOA_JAM) {
+            if (ac->frozen_aoa_deg <= 0.0) ac->frozen_aoa_deg = 21.5;
+            aoa_meas = ac->frozen_aoa_deg;
+        }
+
+        /* RVSM-grade air data transducer noise scales proportionally with ambient pressure */
+        double ps_noise = 0.15 + 0.00003 * ps_meas;
+        double pt_noise = 0.30 + 0.00005 * pt_meas;
+        uint32_t probe_flags = ADC_HAS_STATIC_P | ADC_HAS_TOTAL_P | ADC_HAS_AOA;
+        if ((ac->fault_mask & SIM_FLT_TAT_FAULT) == 0) {
+            probe_flags |= ADC_HAS_TAT;
         }
 
         ADC_ProbeSample probe = {
             .timestamp_us = t_us,
-            .valid_flags = ADC_HAS_STATIC_P | ADC_HAS_TOTAL_P | ADC_HAS_TAT | ADC_HAS_AOA,
-            .static_pressure_pa = ps_true + 3.0 * rng_normal(),
-            .total_pressure_pa  = pt_true + 5.0 * rng_normal(),
-            .tat_k   = tat_true + 0.05 * rng_normal(),
-            .aoa_deg = aoa_true
+            .valid_flags = probe_flags,
+            .static_pressure_pa = ps_meas + ps_noise * rng_normal(),
+            .total_pressure_pa  = pt_meas + pt_noise * rng_normal(),
+            .tat_k   = tat_true + 0.04 * rng_normal(),
+            .aoa_deg = aoa_meas
         };
         (void)adc_feed_probe(&ac->adc, &probe);
     }
@@ -531,7 +643,7 @@ static void pack_telemetry(void) {
         row[4]  = ac->alt_m;
         row[5]  = ac->roll_rad * RAD2DEG;
         row[6]  = ac->pitch_rad * RAD2DEG;
-        row[7]  = ac->hdg_rad * RAD2DEG;
+        row[7]  = geo_wrap_deg_360((ac->hdg_rad + ac->crab_rad) * RAD2DEG);
         row[8]  = ac->vh_mps;
         row[9]  = ac->last_true_tas;
         row[10] = ac->last_true_wind_spd;
@@ -574,9 +686,7 @@ static void pack_telemetry(void) {
         row[44] = wind_out.wind_dir_true_deg;
         row[45] = wind_out.headwind_mps;
         row[46] = wind_out.crosswind_mps;
-        row[47] = (double)((ac->fault_gps_outage ? 1 : 0) |
-                           (ac->fault_gps_spoof  ? 2 : 0) |
-                           (ac->fault_pitot_ice  ? 4 : 0));
+        row[47] = (double)ac->fault_mask;
         row[48] = progress;
         row[49] = (g_sim_time_s - ac->init_time_s) / ac->cycle_duration_s; /* Total laps completed */
         row[50] = (double)ac->aircraft_type;
@@ -843,10 +953,27 @@ int sim_spawn_random(int route_type) {
 SIM_EXPORT(sim_set_fault)
 void sim_set_fault(int idx, int fault_type, int enabled) {
     if (idx < 0 || idx >= g_fleet_count) return;
-    bool on = (enabled != 0);
-    if (fault_type == 0) g_fleet[idx].fault_gps_outage = on;
-    else if (fault_type == 1) g_fleet[idx].fault_gps_spoof = on;
-    else if (fault_type == 2) g_fleet[idx].fault_pitot_ice = on;
+    if (fault_type < 0 || fault_type > 10) return;
+    SimAircraft *ac = &g_fleet[idx];
+    uint32_t bit = (1u << (uint32_t)fault_type);
+    if (enabled != 0) {
+        ac->fault_mask |= bit;
+        if (bit == SIM_FLT_STATIC_BLOCK) {
+            double ps, sat;
+            isa_atmosphere(ac->alt_m, &ps, &sat);
+            ac->frozen_ps_pa = ps;
+        } else if (bit == SIM_FLT_PITOT_TRAPPED) {
+            ac->frozen_pt_pa = ac->adc.total_pressure_pa;
+        } else if (bit == SIM_FLT_AOA_JAM) {
+            ac->frozen_aoa_deg = 21.5;
+        }
+    } else {
+        ac->fault_mask &= ~bit;
+        if (bit == SIM_FLT_STATIC_BLOCK) ac->frozen_ps_pa = 0.0;
+        else if (bit == SIM_FLT_PITOT_TRAPPED) ac->frozen_pt_pa = 0.0;
+        else if (bit == SIM_FLT_AOA_JAM) ac->frozen_aoa_deg = 0.0;
+        else if (bit == SIM_FLT_GPS_RAMP) ac->spoof_ramp_m = 0.0;
+    }
     pack_telemetry();
 }
 

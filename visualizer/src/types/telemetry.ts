@@ -41,6 +41,14 @@ export const enum FaultType {
   GpsOutage = 0,
   GpsSpoof = 1,
   PitotIce = 2,
+  StaticBlock = 3,
+  PitotTrapped = 4,
+  TatFault = 5,
+  AoaJam = 6,
+  GpsRamp = 7,
+  GyroRunaway = 8,
+  GnssJamming = 9,
+  WindShear = 10,
 }
 
 export interface RouteMeta {

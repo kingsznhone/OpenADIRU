@@ -63,15 +63,25 @@ export const UI_STRINGS = {
     cardIru: 'IRU · 15状态 ESKF + WMM-2025',
     cardAdr: 'ADR · 有状态大气数据计算机',
     cardWind: '风三角形解算 (IRU + ADR)',
-    cardFaults: '故障注入与传感器控制',
+    cardFaults: '故障注入与环境激励控制',
+    zoneCore: 'OpenADIRU 算法核心输出 (libopenadiru)',
+    zoneSim: '仿真真值与外部误差评估 (SIM ORACLE)',
+    windValid: '有效',
+    windLost: '缺少TAS',
+    fgIru: 'IRU / GNSS 惯导与卫星故障',
+    fgAdr: 'ADR / 大气探头与风切变',
     trueWindPrefix: '真风',
     fault: '故障',
     // Metric labels
     kIruLat: 'IRU 纬度',
     kIruLon: 'IRU 经度',
+    kIruAlt: 'IRU 高度',
     kTrueLat: '真值纬度',
     kTrueLon: '真值经度',
-    kPosErr: '定位误差',
+    kPosErr: '水平定位误差',
+    kAltErr: '高度误差 (IRU/气压)',
+    kAttErr: '姿态误差 (横滚/俯仰)',
+    kTrueWind: '仿真真风',
     kEskfSigma: 'ESKF 1σ',
     kAtt: '横滚 / 俯仰',
     kHdg: '真航向 / 磁航向',
@@ -89,8 +99,16 @@ export const UI_STRINGS = {
     kXw: '侧风 (右为正)',
     // Fault buttons
     btnGpsOut: 'GPS 失锁',
-    btnGpsSpoof: 'GPS 500m 欺骗',
+    btnGpsSpoof: '500m 阶跃欺骗',
+    btnGpsRamp: '慢速拉偏欺骗',
+    btnGnssJam: 'GNSS 强干扰',
+    btnGyroRun: '陀螺突发漂移',
     btnPitotIce: '皮托管结冰',
+    btnPitotTrap: '皮托管全堵',
+    btnStaticBlk: '静压孔堵塞',
+    btnTatFlt: '总温探头故障',
+    btnAoaJam: '迎角叶片卡死',
+    btnWindShear: '突发强风切变',
     btnImuPrefix: 'IMU 级',
     qnhLabel: 'QNH',
     qnhStd: '标准压',
@@ -127,15 +145,25 @@ export const UI_STRINGS = {
     cardIru: 'IRU · 15-State ESKF + WMM-2025',
     cardAdr: 'ADR · Stateful Air Data',
     cardWind: 'Wind Triangle (IRU + ADR)',
-    cardFaults: 'Fault Injection & Sensor Controls',
+    cardFaults: 'Fault Injection & Environment Controls',
+    zoneCore: 'OpenADIRU Core Outputs (libopenadiru)',
+    zoneSim: 'Simulator Ground Truth & Verification (Oracle)',
+    windValid: 'VALID',
+    windLost: 'NO TAS',
+    fgIru: 'IRU / GNSS Faults',
+    fgAdr: 'ADR / Air Data & Wind Shear',
     trueWindPrefix: 'True',
     fault: 'FAULT',
     // Metric labels
     kIruLat: 'IRU Lat',
     kIruLon: 'IRU Lon',
+    kIruAlt: 'IRU Alt',
     kTrueLat: 'True Lat',
     kTrueLon: 'True Lon',
     kPosErr: 'Pos Error',
+    kAltErr: 'Alt Err (IRU/Baro)',
+    kAttErr: 'Att Err (R/P)',
+    kTrueWind: 'True Wind',
     kEskfSigma: 'ESKF 1σ',
     kAtt: 'Roll / Pitch',
     kHdg: 'HDG T / M',
@@ -153,8 +181,16 @@ export const UI_STRINGS = {
     kXw: 'Crosswind (R+)',
     // Fault buttons
     btnGpsOut: 'GPS Outage',
-    btnGpsSpoof: 'GPS 500m Spoof',
+    btnGpsSpoof: '500m Step Spoof',
+    btnGpsRamp: 'Slow-Ramp Spoof',
+    btnGnssJam: 'GNSS Jamming',
+    btnGyroRun: 'Gyro Runaway',
     btnPitotIce: 'Pitot Icing',
+    btnPitotTrap: 'Pitot Trapped',
+    btnStaticBlk: 'Static Blockage',
+    btnTatFlt: 'TAT Probe Fault',
+    btnAoaJam: 'AOA Vane Jam',
+    btnWindShear: 'Wind Shear',
     btnImuPrefix: 'IMU',
     qnhLabel: 'QNH',
     qnhStd: 'STD',
@@ -243,6 +279,46 @@ export const METRIC_TOOLTIPS: Record<string, Record<Lang, TooltipEntry>> = {
     en: {
       title: 'IRU Estimated Longitude',
       body: 'WGS-84 longitude from the ESKF inertial solution. During GPS outage it coasts on pure IMU dead reckoning and drifts over time.',
+    },
+  },
+  'tip-iru-alt': {
+    zh: {
+      title: 'IRU 椭球高度 (惯导解算)',
+      body: 'OpenADIRU 惯性垂直通道融合 GNSS 高度后输出的几何高度（米），独立于大气静压传感器——静压孔堵塞时 IRU 高度仍保持准确。',
+    },
+    en: {
+      title: 'IRU Geodetic Altitude',
+      body: 'Inertial-GNSS fused geometric altitude (meters), independent of static pressure ports — stays accurate even during static port blockage.',
+    },
+  },
+  'tip-alt-err': {
+    zh: {
+      title: '外部真值高度误差 (IRU / 气压)',
+      body: '由外部仿真器计算：左侧为 |IRU 高度 − 仿真真值高度|，右侧为 |ADR 气压高度 − 仿真真值高度|。注入「静压孔堵塞」并在爬升/下降时，可直观看到右侧气压误差迅速飙升而左侧惯导高度保持正常。',
+    },
+    en: {
+      title: 'Ground-Truth Altitude Error (IRU / Baro)',
+      body: 'Computed by the simulator oracle: left is |IRU Alt − Truth|, right is |Baro Alt − Truth|. During Static Port Blockage in climb/descent, Baro error diverges while IRU remains true.',
+    },
+  },
+  'tip-att-err': {
+    zh: {
+      title: '外部真值姿态误差 (横滚 / 俯仰)',
+      body: '由外部仿真器计算：IRU 输出的横滚角/俯仰角与仿真真值姿态的偏差。注入「陀螺突发漂移」配合「GPS 失锁」时，可定量观察姿态发散速度。',
+    },
+    en: {
+      title: 'Ground-Truth Attitude Error (Roll / Pitch)',
+      body: 'Computed by the simulator oracle: |IRU Roll − Truth| / |IRU Pitch − Truth|. Watch attitude drift when combining Gyro Runaway with GPS Outage.',
+    },
+  },
+  'tip-true-wind': {
+    zh: {
+      title: '仿真环境真风 (外部基准)',
+      body: '模拟器大气风场模型施加在当前飞机位置的真实来风风向与风速，用于与上方 OpenADIRU 解算出的风三角形结果做外部对照。',
+    },
+    en: {
+      title: 'Simulated Ground-Truth Wind (Oracle)',
+      body: 'Actual ambient wind vector applied by the simulator at the aircraft location, for verifying the OpenADIRU wind triangle output above.',
     },
   },
   'tip-true-lat': {
@@ -447,12 +523,92 @@ export const METRIC_TOOLTIPS: Record<string, Record<Lang, TooltipEntry>> = {
   },
   'tip-pitot-ice': {
     zh: {
-      title: '注入皮托管结冰故障',
-      body: '冻结总压 Pt 读数以模拟空速管结冰堵塞；ADR 传感器监控检测到动压异常后会自动标记空速/马赫数故障。',
+      title: '注入皮托管结冰故障 (Pt < Ps)',
+      body: '模拟空速管进气口结冰堵塞而排水孔畅通，总压 Pt 跌破静压 Ps；ADR 监控立即检测异常并将空速/马赫数标为故障（PFD 弹出琥珀色 SPD 旗）。',
     },
     en: {
-      title: 'Inject Pitot Tube Icing',
-      body: 'Freezes total pressure (Pt) to simulate pitot blockage; ADR health monitors detect the fault and invalidate CAS/TAS/Mach.',
+      title: 'Inject Pitot Tube Icing (Pt < Ps)',
+      body: 'Simulates a blocked ram inlet with open drain hole causing Pt < Ps; ADR monitors detect the fault and raise the amber SPD flag on the PFD.',
+    },
+  },
+  'tip-pitot-trap': {
+    zh: {
+      title: '注入皮托管+排水孔全堵 (高度计化空速表)',
+      body: '还原法航 AF447 / 伯根航空经典机理：总压 Pt 冻结在触发瞬间。在爬升/下降航线上，静压 Ps 变化而 Pt 不变，导致空速表像高度表一样爬升虚高（冲进超速红带）而单通道阈值不会报错。',
+    },
+    en: {
+      title: 'Inject Pitot + Drain Fully Trapped (AF447 Mode)',
+      body: 'Freezes total pressure Pt while Ps keeps changing. In climbs, CAS falsely rises like an altimeter toward Vmo without triggering a simple Pt < Ps threshold.',
+    },
+  },
+  'tip-static-blk': {
+    zh: {
+      title: '注入静压孔堵塞 (秘鲁 603 经典故障)',
+      body: '冻结静压 Ps 在当前高度。爬升/下降时气压高度与 VSI 卡死，但真实总压 Pt 仍在变化，导致空速表反向失真（爬升虚低、下降虚高），同时下方「外部高度误差」会飙升。',
+    },
+    en: {
+      title: 'Inject Static Port Blockage',
+      body: 'Freezes static pressure Ps. Baro altitude and VSI freeze while changing Pt makes CAS read backwards (low in climb, high in descent), diverging from Truth Altitude.',
+    },
+  },
+  'tip-tat-flt': {
+    zh: {
+      title: '注入总温探头失联故障',
+      body: '停止向 ADR 喂送总温 TAT 样本，触发超时降级（DEGRADED）。可直观验证模块化故障隔离：CAS、马赫数与高度全部保持有效，但 SAT/TAT、TAS 及依赖 TAS 的风三角形自动置无效。',
+    },
+    en: {
+      title: 'Inject TAT Probe Failure (Timeout)',
+      body: 'Stops TAT updates to trigger ADR DEGRADED timeout. Demonstrates clean fault isolation: CAS, Mach, and Altitude remain valid while SAT/TAT, TAS, and Wind Triangle invalidate.',
+    },
+  },
+  'tip-aoa-jam': {
+    zh: {
+      title: '注入迎角叶片卡死 (+21.5° 偏置)',
+      body: '将迎角传感器输出锁定在 +21.5° 虚假高迎角（737 MAX / QF72 经典单通道 AOA 失效场景），PFD 左下角 AOA 读数立即变红警示。',
+    },
+    en: {
+      title: 'Inject Stuck-High AOA Vane (+21.5°)',
+      body: 'Locks AOA sensor output at a false +21.5° high incidence (classic single-channel vane jam); PFD AOA readout turns red immediately.',
+    },
+  },
+  'tip-gps-ramp': {
+    zh: {
+      title: '注入慢速拉偏 GPS 欺骗 (4 m/s 渐进偏移)',
+      body: '不同于 500m 阶跃跳变会被 χ² 门控拒收，慢速欺骗以 4 m/s 持续悄悄拉偏 GPS 坐标与速度——可观察到 ESKF 1σ 依然很小，但下方外部「水平定位误差」与地球仪红线持续拉长。',
+    },
+    en: {
+      title: 'Inject Slow-Ramp GPS Spoofing (4 m/s)',
+      body: 'Gradually pulls GNSS position & velocity at 4 m/s to slip beneath the chi-squared gate: ESKF 1σ stays confident while external Truth Pos Error steadily grows.',
+    },
+  },
+  'tip-gyro-run': {
+    zh: {
+      title: '注入陀螺仪突发零偏漂移',
+      body: '给横滚轴 (+0.46°/s) 与偏航轴 (-0.29°/s) 突然叠加异常陀螺漂移。有 GPS 时可观察「估计陀螺零偏」迅速收敛并拉正姿态；若同时开启「GPS 失锁」，PFD 天地线会明显倾斜翻滚。',
+    },
+    en: {
+      title: 'Inject Sudden Gyro Bias Runaway',
+      body: 'Injects +0.46°/s roll and -0.29°/s yaw bias. With GNSS active, Est Gyro Bias adapts to compensate; combine with GPS Outage to watch the PFD horizon visibly roll off.',
+    },
+  },
+  'tip-gnss-jam': {
+    zh: {
+      title: '注入 GNSS 强干扰与多径高噪声',
+      body: '将卫星定位噪声与申报精度放大至 55m/70m 并注入 45% 随机丢包。可观察 ESKF 如何依据观测协方差 R 自动降权卫星、依靠 IMU 惯性平滑掉剧烈跳动。',
+    },
+    en: {
+      title: 'Inject GNSS Jamming & High-Noise Multipath',
+      body: 'Inflates GNSS noise & h_acc to 55 m with 45% packet loss. Shows how ESKF dynamically down-weights noisy GNSS fixes and relies on IMU smoothing.',
+    },
+  },
+  'tip-wind-shear': {
+    zh: {
+      title: '施加突发强风切变 (75 kt 强侧风 + 阵风)',
+      body: '在大气环境中注入 75 kt 强侧风与周期性顺逆风阵风切变。737 MAX PFD 上的绿色 FPV「小鸟」、洋红 10s 速度趋势箭头与左下角白色风矢量箭头将产生剧烈实时响应。',
+    },
+    en: {
+      title: 'Apply Severe Wind Shear (75 kt Crosswind + Gusts)',
+      body: 'Injects a 75 kt crosswind and oscillating longitudinal shear. Watch the green 737 MAX FPV bird swing off-center, magenta CAS trend surge, and wind arrow rotate.',
     },
   },
   'tip-imu-grade': {

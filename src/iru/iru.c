@@ -160,6 +160,42 @@ int iru_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_InitState *init)
     return IRU_OK;
 }
 
+static double iru_max_d(double a, double b) {
+    return (a > b) ? a : b;
+}
+
+static void iru_inflate_for_reacquisition(IRU_Context *ctx) {
+    /*
+     * When BOTH horizontal GNSS position and at least one horizontal velocity axis
+     * fail the innovation gate repeatedly, reset off-diagonals, clear bias states
+     * contaminated during divergence, and widen P cleanly relative to IMU grade so
+     * subsequent GNSS/mag fixes converge smoothly without high-gain jitter.
+     */
+    memset(ctx->P, 0, sizeof(ctx->P));
+    memset(ctx->accel_bias, 0, sizeof(ctx->accel_bias));
+    memset(ctx->gyro_bias, 0, sizeof(ctx->gyro_bias));
+
+    double ph = iru_max_d(ctx->cfg.init_pos_h_sigma_m, 200.0);
+    double pv = iru_max_d(ctx->cfg.init_pos_v_sigma_m, 80.0);
+    double v0 = iru_max_d(ctx->cfg.init_vel_sigma_mps, 25.0);
+    double t0 = iru_max_d(ctx->cfg.init_tilt_sigma_deg, 10.0) * IRU_DEG_TO_RAD;
+    double h0 = iru_max_d(ctx->cfg.init_heading_sigma_deg, 8.0) * IRU_DEG_TO_RAD;
+    double ba = iru_max_d(ctx->cfg.init_accel_bias_sigma_m_s2 * 2.0, 0.015);
+    double bg = iru_max_d(ctx->cfg.init_gyro_bias_sigma_rad_s * 15.0, 0.0005);
+
+    ctx->P[0][0] = ph * ph;
+    ctx->P[1][1] = ph * ph;
+    ctx->P[2][2] = pv * pv;
+    ctx->P[3][3] = v0 * v0;
+    ctx->P[4][4] = v0 * v0;
+    ctx->P[5][5] = v0 * v0;
+    ctx->P[6][6] = t0 * t0;
+    ctx->P[7][7] = t0 * t0;
+    ctx->P[8][8] = h0 * h0;
+    ctx->P[9][9] = ctx->P[10][10] = ctx->P[11][11] = ba * ba;
+    ctx->P[12][12] = ctx->P[13][13] = ctx->P[14][14] = bg * bg;
+}
+
 int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss) {
     if (ctx == nullptr || gnss == nullptr) return IRU_ERR_NULL_ARG;
     if (ctx->status == IRU_STATUS_UNINITIALIZED) return IRU_ERR_NOT_INITIALIZED;
@@ -174,52 +210,79 @@ int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss) {
 
     double dx[IRU_ESKF_DIM] = {};
     bool any_applied = false;
+    bool has_pos = (gnss->valid_flags & IRU_GNSS_HAS_POS) != 0;
+    bool has_vel = (gnss->valid_flags & (IRU_GNSS_HAS_VEL | IRU_GNSS_HAS_TRACK)) != 0;
 
-    if (gnss->valid_flags & IRU_GNSS_HAS_POS) {
-        double h_sigma = (gnss->h_acc_m > 0.0) ? gnss->h_acc_m : ctx->cfg.default_gnss_h_acc_m;
-        double dlat = gnss->lat_deg * IRU_DEG_TO_RAD - ctx->lat_rad;
-        double dlon = geo_wrap_rad_pi(gnss->lon_deg * IRU_DEG_TO_RAD - ctx->lon_rad);
-        double r_n = (rm + ctx->alt_m) * dlat;
-        double r_e = (rn + ctx->alt_m) * cos_lat * dlon;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        memset(dx, 0, sizeof(dx));
+        any_applied = false;
+        bool pos_rejected = false;
+        bool vel_rejected = false;
 
-        bool pos_gated = false;
-        if (ctx->cfg.innovation_gate_sigma > 0.0 && h_sigma > 0.0) {
-            double R_h = h_sigma * h_sigma;
-            double sn = ctx->P[0][0] + R_h;
-            double se = ctx->P[1][1] + R_h;
-            double gate = ctx->cfg.innovation_gate_sigma;
-            if (fabs(r_n) > gate * sqrt(sn) || fabs(r_e) > gate * sqrt(se)) {
-                pos_gated = true;
+        if (has_pos) {
+            double h_sigma = (gnss->h_acc_m > 0.0) ? gnss->h_acc_m : ctx->cfg.default_gnss_h_acc_m;
+            double dlat = gnss->lat_deg * IRU_DEG_TO_RAD - ctx->lat_rad;
+            double dlon = geo_wrap_rad_pi(gnss->lon_deg * IRU_DEG_TO_RAD - ctx->lon_rad);
+            double r_n = (rm + ctx->alt_m) * dlat;
+            double r_e = (rn + ctx->alt_m) * cos_lat * dlon;
+
+            bool pos_gated = false;
+            if (ctx->cfg.innovation_gate_sigma > 0.0 && h_sigma > 0.0) {
+                double R_h = h_sigma * h_sigma;
+                double sn = ctx->P[0][0] + R_h;
+                double se = ctx->P[1][1] + R_h;
+                double gate = ctx->cfg.innovation_gate_sigma;
+                if (fabs(r_n) > gate * sqrt(sn) || fabs(r_e) > gate * sqrt(se)) {
+                    pos_gated = true;
+                }
+            }
+            if (!pos_gated) {
+                if (iru_eskf_scalar_update(ctx, 0, r_n, h_sigma, dx) == IRU_OK) any_applied = true;
+                else pos_rejected = true;
+                if (iru_eskf_scalar_update(ctx, 1, r_e, h_sigma, dx) == IRU_OK) any_applied = true;
+                else pos_rejected = true;
+            } else {
+                pos_rejected = true;
             }
         }
-        if (!pos_gated) {
-            if (iru_eskf_scalar_update(ctx, 0, r_n, h_sigma, dx) == IRU_OK) any_applied = true;
-            if (iru_eskf_scalar_update(ctx, 1, r_e, h_sigma, dx) == IRU_OK) any_applied = true;
+
+        if (gnss->valid_flags & IRU_GNSS_HAS_ALT) {
+            double v_sigma = (gnss->v_acc_m > 0.0) ? gnss->v_acc_m : ctx->cfg.default_gnss_v_acc_m;
+            if (iru_eskf_scalar_update(ctx, 2, -(gnss->alt_m - ctx->alt_m), v_sigma, dx) == IRU_OK) any_applied = true;
         }
-    }
 
-    if (gnss->valid_flags & IRU_GNSS_HAS_ALT) {
-        double v_sigma = (gnss->v_acc_m > 0.0) ? gnss->v_acc_m : ctx->cfg.default_gnss_v_acc_m;
-        if (iru_eskf_scalar_update(ctx, 2, -(gnss->alt_m - ctx->alt_m), v_sigma, dx) == IRU_OK) any_applied = true;
-    }
-
-    if (gnss->valid_flags & IRU_GNSS_HAS_VEL) {
-        double vel_sigma = (gnss->vel_acc_mps > 0.0) ? gnss->vel_acc_mps : ctx->cfg.default_gnss_vel_acc_mps;
-        for (int i = 0; i < 3; ++i) {
-            if (iru_eskf_scalar_update(ctx, 3 + i, gnss->vel_ned[i] - ctx->vel_ned[i], vel_sigma, dx) == IRU_OK) {
-                any_applied = true;
+        if (gnss->valid_flags & IRU_GNSS_HAS_VEL) {
+            double vel_sigma = (gnss->vel_acc_mps > 0.0) ? gnss->vel_acc_mps : ctx->cfg.default_gnss_vel_acc_mps;
+            for (int i = 0; i < 3; ++i) {
+                int rc = iru_eskf_scalar_update(ctx, 3 + i, gnss->vel_ned[i] - ctx->vel_ned[i], vel_sigma, dx);
+                if (rc == IRU_OK) any_applied = true;
+                else if (rc == IRU_ERR_OUTLIER_REJECTED && i < 2) vel_rejected = true;
             }
+        } else if (gnss->valid_flags & IRU_GNSS_HAS_TRACK) {
+            double vel_sigma = (gnss->vel_acc_mps > 0.0) ? gnss->vel_acc_mps : ctx->cfg.default_gnss_vel_acc_mps;
+            double trk_rad = gnss->track_true_deg * IRU_DEG_TO_RAD;
+            double vn_meas = gnss->ground_speed_mps * cos(trk_rad);
+            double ve_meas = gnss->ground_speed_mps * sin(trk_rad);
+            int rc_n = iru_eskf_scalar_update(ctx, 3, vn_meas - ctx->vel_ned[0], vel_sigma, dx);
+            int rc_e = iru_eskf_scalar_update(ctx, 4, ve_meas - ctx->vel_ned[1], vel_sigma, dx);
+            if (rc_n == IRU_OK) any_applied = true; else if (rc_n == IRU_ERR_OUTLIER_REJECTED) vel_rejected = true;
+            if (rc_e == IRU_OK) any_applied = true; else if (rc_e == IRU_ERR_OUTLIER_REJECTED) vel_rejected = true;
         }
-    } else if (gnss->valid_flags & IRU_GNSS_HAS_TRACK) {
-        double vel_sigma = (gnss->vel_acc_mps > 0.0) ? gnss->vel_acc_mps : ctx->cfg.default_gnss_vel_acc_mps;
-        double trk_rad = gnss->track_true_deg * IRU_DEG_TO_RAD;
-        double vn_meas = gnss->ground_speed_mps * cos(trk_rad);
-        double ve_meas = gnss->ground_speed_mps * sin(trk_rad);
-        if (iru_eskf_scalar_update(ctx, 3, vn_meas - ctx->vel_ned[0], vel_sigma, dx) == IRU_OK) any_applied = true;
-        if (iru_eskf_scalar_update(ctx, 4, ve_meas - ctx->vel_ned[1], vel_sigma, dx) == IRU_OK) any_applied = true;
-    }
 
-    if (!any_applied) return IRU_ERR_OUTLIER_REJECTED;
+        /* Detect INS divergence lockout: BOTH horizontal pos AND at least one horizontal vel axis rejected */
+        if (has_pos && has_vel && pos_rejected && vel_rejected) {
+            if (attempt == 0 && ++ctx->gnss_reject_streak >= 3u) {
+                iru_inflate_for_reacquisition(ctx);
+                ctx->gnss_reject_streak = 0;
+                continue;
+            }
+        } else {
+            ctx->gnss_reject_streak = 0;
+        }
+
+        if (!any_applied) return IRU_ERR_OUTLIER_REJECTED;
+        break;
+    }
 
     iru_eskf_inject_error(ctx, dx);
     ctx->last_gnss_us = gnss->timestamp_us;

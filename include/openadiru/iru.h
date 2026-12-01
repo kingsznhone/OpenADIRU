@@ -119,6 +119,7 @@ typedef struct IRU_Context {
     uint64_t last_gnss_us;
     bool     has_imu_time;
     bool     has_gnss_fix;
+    uint32_t gnss_reject_streak;
 
     double lat_rad;
     double lon_rad;
