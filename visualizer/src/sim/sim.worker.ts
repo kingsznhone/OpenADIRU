@@ -94,7 +94,10 @@ function tick(): void {
 }
 
 async function init(): Promise<void> {
-  const wasmUrl = `${import.meta.env.BASE_URL}openadiru_sim.wasm`;
+  const base = import.meta.env.BASE_URL;
+  const wasmUrl = base.startsWith('/')
+    ? `${base}openadiru_sim.wasm`
+    : new URL('../openadiru_sim.wasm', self.location.href).href;
   let result: WebAssembly.WebAssemblyInstantiatedSource;
   try {
     result = await WebAssembly.instantiateStreaming(fetch(wasmUrl), wasmImports);

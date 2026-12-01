@@ -1,0 +1,83 @@
+name: Deploy 3D Visualizer to GitHub Pages
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_ctest:
+        description: 'Build native C23 library and run CTest before deploying'
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build C23 WASM & Static Site
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Clang (wasm32 + C23), LLD, CMake & Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld cmake ninja-build
+          clang --version
+          wasm-ld --version
+
+      - name: Build native C23 library & run CTest
+        if: ${{ inputs.run_ctest != false }}
+        run: |
+          cmake -B build/ci -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/ci
+          ctest --test-dir build/ci --output-on-failure
+
+      - name: Compile OpenADIRU C23 + Sim Engine to WebAssembly
+        run: bash visualizer/build_wasm.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: visualizer/package-lock.json
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      - name: Install visualizer dependencies
+        working-directory: visualizer
+        run: npm ci
+
+      - name: Typecheck & build static site for GitHub Pages
+        working-directory: visualizer
+        run: |
+          npm run typecheck
+          npx vite build --base="${{ steps.pages.outputs.base_path }}/"
+          touch dist/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: visualizer/dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
