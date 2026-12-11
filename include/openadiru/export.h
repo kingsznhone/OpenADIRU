@@ -12,8 +12,15 @@
 #include <stdint.h>
 
 #define OPENADIRU_VERSION_MAJOR 0
-#define OPENADIRU_VERSION_MINOR 2
+#define OPENADIRU_VERSION_MINOR 3
 #define OPENADIRU_VERSION_PATCH 0
+
+#define OPENADIRU_STR_HELPER_(x) #x
+#define OPENADIRU_STR_(x)        OPENADIRU_STR_HELPER_(x)
+#define OPENADIRU_VERSION_STRING \
+    OPENADIRU_STR_(OPENADIRU_VERSION_MAJOR) "." \
+    OPENADIRU_STR_(OPENADIRU_VERSION_MINOR) "." \
+    OPENADIRU_STR_(OPENADIRU_VERSION_PATCH)
 
 /* Symbol export/import macro for static and shared (DLL/SO) builds */
 #ifdef OPENADIRU_SHARED
@@ -30,6 +37,17 @@
 #  endif
 #else
 #  define OPENADIRU_API
+#endif
+
+/* Require ISO C23 (-std=c23 / -std=c2x) for C or C++17+ for C++ consumers */
+#if defined(__cplusplus)
+#  if __cplusplus < 201703L && (!defined(_MSVC_LANG) || _MSVC_LANG < 201703L)
+#    error "OpenADIRU public headers require C++17 or newer when included from C++."
+#  endif
+#elif !(defined(_MSC_VER) && !defined(__clang__))
+#  if !defined(__STDC_VERSION__) || __STDC_VERSION__ < 202000L
+#    error "OpenADIRU public headers require ISO C23 (compile with -std=c23)."
+#  endif
 #endif
 
 /* Minimal compatibility shim strictly for MSVC cl.exe (/std:clatest), which
@@ -49,5 +67,15 @@
 #endif
 
 static_assert(sizeof(double) == 8);
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+[[nodiscard]] OPENADIRU_API const char *openadiru_version_string(void);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* OPENADIRU_EXPORT_H */

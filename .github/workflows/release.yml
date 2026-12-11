@@ -1,0 +1,251 @@
+name: Attach Release Artifacts
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing GitHub Release tag to build & attach artifacts to (e.g. 0.3.0 or v0.3.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  verify-version:
+    name: Verify SemVer Tag vs Code Version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - name: Resolve release tag
+        id: resolve
+        run: |
+          TAG="${{ github.event.inputs.tag || github.event.release.tag_name }}"
+          if [[ -z "$TAG" ]]; then
+            echo "::error::Unable to determine release tag."
+            exit 1
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout exact release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.resolve.outputs.tag }}
+
+      - name: Validate SemVer tag & compare against code version
+        id: check
+        run: |
+          TAG="${{ steps.resolve.outputs.tag }}"
+          if [[ ! "$TAG" =~ ^v?([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag '${TAG}' is not valid SemVer (expected MAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH)."
+            exit 1
+          fi
+          TAG_VER="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+
+          MAJOR="$(sed -nE 's/^#define[[:space:]]+OPENADIRU_VERSION_MAJOR[[:space:]]+([0-9]+).*/\1/p' include/openadiru/export.h)"
+          MINOR="$(sed -nE 's/^#define[[:space:]]+OPENADIRU_VERSION_MINOR[[:space:]]+([0-9]+).*/\1/p' include/openadiru/export.h)"
+          PATCH="$(sed -nE 's/^#define[[:space:]]+OPENADIRU_VERSION_PATCH[[:space:]]+([0-9]+).*/\1/p' include/openadiru/export.h)"
+          CODE_VER="${MAJOR}.${MINOR}.${PATCH}"
+
+          VIS_VER="$(sed -nE 's/^[[:space:]]*"version":[[:space:]]*"([^"]+)".*/\1/p' visualizer/package.json | head -n 1)"
+
+          echo "Release tag:             ${TAG} (core SemVer: ${TAG_VER})"
+          echo "include/openadiru/export.h: ${CODE_VER}"
+          echo "visualizer/package.json:    ${VIS_VER}"
+
+          if [[ "$CODE_VER" != "$TAG_VER" ]]; then
+            echo "::error::Version mismatch! Tag '${TAG}' expects ${TAG_VER}, but include/openadiru/export.h has ${CODE_VER}."
+            exit 1
+          fi
+          if [[ "$VIS_VER" != "$TAG_VER" ]]; then
+            echo "::error::Version mismatch! Tag '${TAG}' expects ${TAG_VER}, but visualizer/package.json has ${VIS_VER}."
+            exit 1
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG_VER}" >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: Build Linux (${{ matrix.arch }})
+    needs: verify-version
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: linux-x86_64
+            runner: ubuntu-latest
+          - arch: linux-arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify-version.outputs.tag }}
+
+      - name: Install Clang, CMake & Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
+          clang --version
+
+      - name: Build, test & package shared + static archives
+        env:
+          VER: ${{ needs.verify-version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist
+          for VARIANT in shared static; do
+            SHARED_OPT=$([[ "$VARIANT" == "shared" ]] && echo "ON" || echo "OFF")
+            BUILD_DIR="build/${VARIANT}"
+            PKG_NAME="openadiru-${VER}-${ARCH}-${VARIANT}"
+            STAGE_DIR="staging/${PKG_NAME}"
+
+            cmake -S . -B "$BUILD_DIR" -G Ninja \
+              -DCMAKE_C_COMPILER=clang \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DOPENADIRU_BUILD_SHARED="$SHARED_OPT" \
+              -DCMAKE_C_FLAGS="-Werror"
+            cmake --build "$BUILD_DIR"
+            ctest --test-dir "$BUILD_DIR" --output-on-failure
+
+            rm -rf "$STAGE_DIR"
+            cmake --install "$BUILD_DIR" --prefix "$STAGE_DIR"
+            cp LICENSE README.md README.zh-CN.md "$STAGE_DIR/"
+            tar -czf "dist/${PKG_NAME}.tar.gz" -C staging "$PKG_NAME"
+          done
+          ls -lh dist/
+
+      - name: Upload Linux release archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: assets-${{ matrix.arch }}
+          path: dist/*.tar.gz
+
+  build-windows:
+    name: Build Windows (windows-x64)
+    needs: verify-version
+    runs-on: windows-latest
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify-version.outputs.tag }}
+
+      - name: Setup MSVC SDK environment for Clang
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Ensure Clang & Ninja are available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install -y ninja
+          }
+          clang --version
+          ninja --version
+          cmake --version
+
+      - name: Build, test & package shared + static archives
+        shell: pwsh
+        env:
+          VER: ${{ needs.verify-version.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          foreach ($variant in @("shared", "static")) {
+            $sharedOpt = if ($variant -eq "shared") { "ON" } else { "OFF" }
+            $buildDir  = "build/$variant"
+            $pkgName   = "openadiru-$env:VER-windows-x64-$variant"
+            $stageDir  = "staging/$pkgName"
+
+            cmake -S . -B $buildDir -G Ninja `
+              -DCMAKE_C_COMPILER=clang `
+              -DCMAKE_BUILD_TYPE=Release `
+              -DOPENADIRU_BUILD_SHARED=$sharedOpt `
+              -DCMAKE_C_FLAGS="-Werror"
+            if ($LASTEXITCODE -ne 0) { throw "CMake configure failed ($variant)" }
+
+            cmake --build $buildDir
+            if ($LASTEXITCODE -ne 0) { throw "CMake build failed ($variant)" }
+
+            ctest --test-dir $buildDir --output-on-failure
+            if ($LASTEXITCODE -ne 0) { throw "CTest failed ($variant)" }
+
+            if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
+            cmake --install $buildDir --prefix $stageDir
+            if ($LASTEXITCODE -ne 0) { throw "CMake install failed ($variant)" }
+
+            Copy-Item LICENSE, README.md, README.zh-CN.md -Destination $stageDir
+            Compress-Archive -Path $stageDir -DestinationPath "dist/$pkgName.zip" -Force
+          }
+          Get-ChildItem dist/
+
+      - name: Upload Windows release archives
+        uses: actions/upload-artifact@v7
+        with:
+          name: assets-windows-x64
+          path: dist/*.zip
+
+  build-wasm:
+    name: Build WebAssembly (wasm32)
+    needs: verify-version
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.verify-version.outputs.tag }}
+
+      - name: Install Clang & LLD
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld
+          clang --version
+          wasm-ld --version
+
+      - name: Compile C23 WebAssembly module
+        env:
+          VER: ${{ needs.verify-version.outputs.version }}
+        run: |
+          bash visualizer/build_wasm.sh
+          mkdir -p dist
+          cp visualizer/public/openadiru_sim.wasm "dist/openadiru-${VER}-wasm32.wasm"
+          ls -lh dist/
+
+      - name: Upload WebAssembly asset
+        uses: actions/upload-artifact@v7
+        with:
+          name: assets-wasm32
+          path: dist/*.wasm
+
+  attach-artifacts:
+    name: Generate SHA256SUMS & Attach to Release
+    needs: [verify-version, build-linux, build-windows, build-wasm]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: release-assets
+          pattern: assets-*
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          sha256sum openadiru-* | sort > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify-version.outputs.tag }}
+        run: |
+          gh release upload "${TAG}" release-assets/* --clobber

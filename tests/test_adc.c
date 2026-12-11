@@ -2,8 +2,12 @@
 
 #include "openadiru/adc.h"
 #include "test_common.h"
+#include <string.h>
 
 static void test_stateless_formulas(void) {
+    EXPECT_TRUE(strcmp(openadiru_version_string(), OPENADIRU_VERSION_STRING) == 0,
+                "runtime version string matches header macro");
+
     /* Standard altitude at ~3000 m */
     double pa = get_pressure_altitude(70'121.0, STANDARD_PRESSURE_PA);
     EXPECT_NEAR(pa, 3'000.0, 20.0, "pressure altitude at 70121 Pa");

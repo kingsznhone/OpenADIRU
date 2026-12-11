@@ -127,10 +127,24 @@ cmake --preset clang-debug
 cmake --build --preset clang-debug
 ctest --preset clang-debug --output-on-failure
 
-# 编译为动态链接库（.dll / .so）
+# 编译并安装为动态库（.dll / .so），同时导出 CMake 与 pkg-config 配置
 cmake -S . -B build/shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENADIRU_BUILD_SHARED=ON
 cmake --build build/shared
 ctest --test-dir build/shared --output-on-failure
+sudo cmake --install build/shared --prefix /usr/local
+```
+
+安装后，Linux 下游项目可通过 **CMake**（链接 `openadiru::openadiru` 会自动传播 `c_std_23`）或 **`pkg-config`** 直接消费（C 需显式 `-std=c23`，C++ 需 C++17+）：
+
+```bash
+# pkg-config（支持可重定位 openadiru.pc）
+clang -std=c23 main.c $(pkg-config --cflags --libs openadiru) -o my_app
+```
+
+```cmake
+# CMake find_package(OpenADIRU REQUIRED)
+find_package(OpenADIRU REQUIRED)
+target_link_libraries(my_app PRIVATE openadiru::openadiru)
 ```
 
 ### 2. 3D 地球仪可视化器（WASM + Vite）

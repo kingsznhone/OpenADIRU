@@ -1,6 +1,10 @@
 #include "openadiru/converter.h"
 #include <math.h>
 
+const char *openadiru_version_string(void) {
+    return OPENADIRU_VERSION_STRING;
+}
+
 double mps_to_knots(double mps) {
     return mps * 1.9438444924;
 }

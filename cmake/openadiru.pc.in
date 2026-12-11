@@ -1,0 +1,12 @@
+prefix=${pcfiledir}/@OPENADIRU_PC_PREFIX_REL@
+exec_prefix=${prefix}
+libdir=${exec_prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: OpenADIRU
+Description: Zero-Dependency ISO C23 Air Data Inertial Reference Unit (ADIRU) Library
+URL: https://github.com/kingsznhone/OpenADIRU
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lopenadiru@OPENADIRU_PC_LIBS_EXTRA@
+Libs.private: @OPENADIRU_PC_LIBS_PRIVATE@
+Cflags: -I${includedir}@OPENADIRU_PC_CFLAGS@

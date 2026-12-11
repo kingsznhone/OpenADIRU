@@ -127,10 +127,24 @@ cmake --preset clang-debug
 cmake --build --preset clang-debug
 ctest --preset clang-debug --output-on-failure
 
-# Or build as a shared library (.dll / .so)
+# Or build & install as a shared library (.dll / .so) with CMake + pkg-config exports
 cmake -S . -B build/shared -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENADIRU_BUILD_SHARED=ON
 cmake --build build/shared
 ctest --test-dir build/shared --output-on-failure
+sudo cmake --install build/shared --prefix /usr/local
+```
+
+Downstream Linux/macOS consumers can then link via **CMake** (`openadiru::openadiru` automatically propagates `c_std_23`) or **`pkg-config`** (explicit `-std=c23` required for C, C++17+ for C++):
+
+```bash
+# pkg-config (relocatable openadiru.pc)
+clang -std=c23 main.c $(pkg-config --cflags --libs openadiru) -o my_app
+```
+
+```cmake
+# CMake find_package(OpenADIRU REQUIRED)
+find_package(OpenADIRU REQUIRED)
+target_link_libraries(my_app PRIVATE openadiru::openadiru)
 ```
 
 ### 2. 3D Globe Visualizer (WASM + Vite)

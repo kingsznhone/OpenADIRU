@@ -49,10 +49,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Install toolchain (${{ matrix.apt_pkg }}, CMake, Ninja)
+      - name: Install toolchain (${{ matrix.apt_pkg }}, CMake, Ninja, pkg-config)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ${{ matrix.apt_pkg }} cmake ninja-build
+          sudo apt-get install -y --no-install-recommends ${{ matrix.apt_pkg }} cmake ninja-build pkg-config
           ${{ matrix.compiler }} --version
 
       - name: Configure & Build
@@ -75,6 +75,49 @@ jobs:
       - name: Smoke-test CLI demo
         if: ${{ matrix.run_demo }}
         run: ./build/ci/openadiru_demo
+
+      - name: Verify install, pkg-config & find_package(OpenADIRU)
+        if: ${{ matrix.run_demo }}
+        run: |
+          PREFIX="/tmp/openadiru-install"
+          rm -rf "$PREFIX" /tmp/openadiru-consumer
+          cmake --install build/ci --prefix "$PREFIX"
+
+          # 1. Verify pkg-config consumer (C23 explicit)
+          PKG_DIR="$(dirname "$(find "$PREFIX" -name openadiru.pc | head -n 1)")"
+          LIB_DIR="$(dirname "$PKG_DIR")"
+          export PKG_CONFIG_PATH="$PKG_DIR"
+          pkg-config --modversion openadiru
+          mkdir -p /tmp/openadiru-consumer
+          cat <<'EOF' > /tmp/openadiru-consumer/main.c
+          #include <openadiru/openadiru.h>
+          #include <stdio.h>
+          int main(void) {
+              double ps = 0.0, t = 0.0;
+              get_isa_atmosphere(24'384.0, &ps, &t);
+              double pa = get_pressure_altitude(ps, STANDARD_PRESSURE_PA);
+              printf("FL800 PA=%.1f m T=%.2f K\n", pa, t);
+              return (pa > 24'380.0 && pa < 24'388.0) ? 0 : 1;
+          }
+          EOF
+          ${{ matrix.compiler }} -std=c23 /tmp/openadiru-consumer/main.c \
+            $(pkg-config --cflags --libs openadiru) -Wl,-rpath,"$LIB_DIR" \
+            -o /tmp/openadiru-consumer/pc_app
+          /tmp/openadiru-consumer/pc_app
+
+          # 2. Verify CMake find_package(OpenADIRU REQUIRED) auto-propagates C23
+          cat <<'EOF' > /tmp/openadiru-consumer/CMakeLists.txt
+          cmake_minimum_required(VERSION 3.25)
+          project(Consumer LANGUAGES C)
+          find_package(OpenADIRU REQUIRED)
+          add_executable(cmake_app main.c)
+          target_link_libraries(cmake_app PRIVATE openadiru::openadiru)
+          EOF
+          cmake -S /tmp/openadiru-consumer -B /tmp/openadiru-consumer/build -G Ninja \
+            -DCMAKE_C_COMPILER=${{ matrix.compiler }} \
+            -DCMAKE_PREFIX_PATH="$PREFIX"
+          cmake --build /tmp/openadiru-consumer/build
+          /tmp/openadiru-consumer/build/cmake_app
 
   wasm-and-visualizer:
     name: Freestanding C23 WASM & Visualizer Typecheck
