@@ -119,7 +119,7 @@ OpenADIRU/
 
 ### 1. 原生 ISO C23 核心库与单元测试（CMake）
 
-需要 **CMake ≥ 3.25**、**Ninja** 以及 **C23 编译器**（Clang ≥ 18、GCC ≥ 14 或 MSVC `/std:clatest`）。
+需要 **CMake ≥ 3.25**、**Ninja** 以及 **C23 编译器**（Clang ≥ 19、GCC ≥ 14 或 MSVC `/std:clatest`）。
 
 ```bash
 # 使用 Clang 配置、编译并运行全部 CTest 单元测试（完整原生 ISO C23）

@@ -119,7 +119,7 @@ OpenADIRU/
 
 ### 1. Native ISO C23 Library & Unit Tests (CMake)
 
-Requires **CMake ≥ 3.25**, **Ninja**, and a **C23 compiler** (Clang ≥ 18, GCC ≥ 14, or MSVC `/std:clatest`).
+Requires **CMake ≥ 3.25**, **Ninja**, and a **C23 compiler** (Clang ≥ 19, GCC ≥ 14, or MSVC `/std:clatest`).
 
 ```bash
 # Configure, build, and test with Clang (full native ISO C23)

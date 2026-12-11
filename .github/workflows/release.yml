@@ -87,11 +87,11 @@ jobs:
         with:
           ref: ${{ needs.verify-version.outputs.tag }}
 
-      - name: Install Clang, CMake & Ninja
+      - name: Install GCC 14 (full C23), CMake & Ninja
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang cmake ninja-build
-          clang --version
+          sudo apt-get install -y --no-install-recommends gcc-14 cmake ninja-build
+          gcc-14 --version
 
       - name: Build, test & package shared + static archives
         env:
@@ -106,7 +106,7 @@ jobs:
             STAGE_DIR="staging/${PKG_NAME}"
 
             cmake -S . -B "$BUILD_DIR" -G Ninja \
-              -DCMAKE_C_COMPILER=clang \
+              -DCMAKE_C_COMPILER=gcc-14 \
               -DCMAKE_BUILD_TYPE=Release \
               -DOPENADIRU_BUILD_SHARED="$SHARED_OPT" \
               -DCMAKE_C_FLAGS="-Werror"
@@ -136,14 +136,18 @@ jobs:
         with:
           ref: ${{ needs.verify-version.outputs.tag }}
 
-      - name: Setup MSVC SDK environment for Clang
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Ensure Clang & Ninja are available
+      - name: Build, test & package shared + static archives
         shell: pwsh
+        env:
+          VER: ${{ needs.verify-version.outputs.version }}
         run: |
+          $ErrorActionPreference = "Stop"
+
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath  = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module "$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64" | Out-Null
+
           if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
             choco install -y ninja
           }
@@ -151,12 +155,6 @@ jobs:
           ninja --version
           cmake --version
 
-      - name: Build, test & package shared + static archives
-        shell: pwsh
-        env:
-          VER: ${{ needs.verify-version.outputs.version }}
-        run: |
-          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force -Path dist | Out-Null
 
           foreach ($variant in @("shared", "static")) {
