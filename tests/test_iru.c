@@ -416,7 +416,9 @@ static void test_eskf_gnss_fusion(void) {
         EXPECT_TRUE(iru_feed_imu(&ctx, &imu) == IRU_OK, "eskf imu ok");
 
         if (k <= 11'500 && k % 20 == 0) {
-            constexpr double h_sig = 1.5, v_sig = 2.0, vel_sig = 0.10;
+            constexpr double h_sig   = 1.5;
+            constexpr double v_sig   = 2.0;
+            constexpr double vel_sig = 0.10;
             IRU_GnssSample gps = {
                 .timestamp_us = t_us,
                 .valid_flags = IRU_GNSS_HAS_POS | IRU_GNSS_HAS_ALT | IRU_GNSS_HAS_VEL,
@@ -1066,8 +1068,12 @@ static void test_static_self_alignment(void) {
         IRU_Config cfg = {};
         iru_config_default_mems(&cfg);
 
-        constexpr double lat = 34.0, lon = -118.4, alt = 38.0;
-        constexpr double true_roll = -3.5, true_pitch = 2.8, true_hdg = 142.0;
+        constexpr double lat = 34.0;
+        constexpr double lon = -118.4;
+        constexpr double alt = 38.0;
+        constexpr double true_roll  = -3.5;
+        constexpr double true_pitch =  2.8;
+        constexpr double true_hdg   = 142.0;
         constexpr double dt = 0.01;
 
         IRU_AlignConfig acfg = {};
