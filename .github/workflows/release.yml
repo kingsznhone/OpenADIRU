@@ -246,4 +246,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify-version.outputs.tag }}
         run: |
-          gh release upload "${TAG}" release-assets/* --clobber
+          gh release upload "${TAG}" release-assets/* --repo "${{ github.repository }}" --clobber

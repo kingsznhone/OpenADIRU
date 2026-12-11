@@ -68,6 +68,9 @@ typedef struct SimAircraft {
     double init_alt_m;
     double init_hdg_rad;
     double init_time_s;
+    double gc_r0[3];     /* Analytic closed Great Circle start unit vector (ECEF) */
+    double gc_t0[3];     /* Analytic closed Great Circle initial tangent unit vector (ECEF) */
+    double gc_omega;     /* Analytic closed Great Circle angular rate (rad/s) */
 
     /* Exact kinematic truth (WGS-84 + NED + Z-Y-X Euler) */
     double lat_rad;
@@ -199,6 +202,72 @@ static void compute_ideal_imu(double lat_rad, double alt_m,
 /* -------------------------------------------------------------------------- */
 /* Exact closed-loop route kinematics                                         */
 /* -------------------------------------------------------------------------- */
+
+/* Analytic exact closed Great Circle kinematics (zero seam, zero polar kink) */
+static void init_great_circle_basis(SimAircraft *ac) {
+    double sl = sin(ac->init_lat_rad), cl = cos(ac->init_lat_rad);
+    double sn = sin(ac->init_lon_rad), cn = cos(ac->init_lon_rad);
+    double ch = cos(ac->init_hdg_rad), sh = sin(ac->init_hdg_rad);
+
+    ac->gc_r0[0] = cl * cn;
+    ac->gc_r0[1] = cl * sn;
+    ac->gc_r0[2] = sl;
+
+    double un[3] = {-sl * cn, -sl * sn, cl};
+    double ue[3] = {-sn, cn, 0.0};
+    for (int i = 0; i < 3; ++i) {
+        ac->gc_t0[i] = ch * un[i] + sh * ue[i];
+    }
+
+    constexpr double r_mean_earth = 6'371'008.8;
+    double r_orbit = r_mean_earth + ac->init_alt_m;
+    ac->gc_omega = ac->base_speed_mps / r_orbit;
+    ac->cycle_duration_s = (2.0 * OPENADIRU_PI) / ac->gc_omega;
+}
+
+static void eval_great_circle_state(const SimAircraft *ac, double t_rel,
+                                    double *lat_out, double *lon_out,
+                                    double vel_ned_out[3], double *trk_out) {
+    double th = ac->gc_omega * t_rel;
+    double c = cos(th), s = sin(th);
+
+    double r[3], t[3];
+    for (int i = 0; i < 3; ++i) {
+        r[i] = ac->gc_r0[i] * c + ac->gc_t0[i] * s;
+        t[i] = -ac->gc_r0[i] * s + ac->gc_t0[i] * c;
+    }
+
+    double r_xy = hypot(r[0], r[1]);
+    double lat  = atan2(r[2], r_xy);
+    double lon  = (r_xy > 1.0e-12) ? atan2(r[1], r[0]) : 0.0;
+
+    if (lat_out != nullptr) *lat_out = lat;
+    if (lon_out != nullptr) *lon_out = lon;
+
+    if (vel_ned_out != nullptr || trk_out != nullptr) {
+        double sl = sin(lat), cl = cos(lat);
+        double sn = sin(lon), cn = cos(lon);
+        double un[3] = {-sl * cn, -sl * sn, cl};
+        double ue[3] = {-sn, cn, 0.0};
+
+        double lat_dot = ac->gc_omega * (t[0] * un[0] + t[1] * un[1] + t[2] * un[2]);
+        double lon_dot_cos = ac->gc_omega * (t[0] * ue[0] + t[1] * ue[1] + t[2] * ue[2]);
+
+        double rm, rn;
+        geo_wgs84_radii(lat, &rm, &rn);
+        double vn = (rm + ac->init_alt_m) * lat_dot;
+        double ve = (rn + ac->init_alt_m) * lon_dot_cos;
+
+        if (vel_ned_out != nullptr) {
+            vel_ned_out[0] = vn;
+            vel_ned_out[1] = ve;
+            vel_ned_out[2] = 0.0;
+        }
+        if (trk_out != nullptr) {
+            *trk_out = geo_wrap_rad_2pi(atan2(ve, vn));
+        }
+    }
+}
 
 static void eval_route_kinematics_at(SimRouteType route_type,
                                      double base_speed_mps, double route_period_s,
@@ -362,21 +431,32 @@ static int add_aircraft(SimAircraftType ac_type, SimRouteType route, double lat_
         .vh_mps           = speed_mps
     };
 
-    double vh, vh_dot, vd, vd_dot, yaw_rate;
-    eval_route_kinematics_at(ac->route_type, ac->base_speed_mps, ac->route_period_s,
-                             ac->route_amp, ac->route_phase,
-                             ac->lat_rad, ac->alt_m, ac->hdg_rad, 0.0,
-                             &vh, &vh_dot, &vd, &vd_dot, &yaw_rate);
-    double g = geo_wgs84_gravity(ac->lat_rad, ac->alt_m);
-    double lat_acc = (ac->route_type == SIM_ROUTE_GREAT_CIRCLE) ? 0.0 : (vh * yaw_rate);
-    ac->vh_mps    = vh;
-    ac->vd_mps    = vd;
-    ac->roll_rad  = atan2(lat_acc, g);
-    ac->pitch_rad = atan2(-vd, vh);
-    if (ac->roll_rad >  0.70) ac->roll_rad =  0.70;
-    if (ac->roll_rad < -0.70) ac->roll_rad = -0.70;
-    if (ac->pitch_rad >  0.35) ac->pitch_rad =  0.35;
-    if (ac->pitch_rad < -0.35) ac->pitch_rad = -0.35;
+    if (route == SIM_ROUTE_GREAT_CIRCLE) {
+        init_great_circle_basis(ac);
+        double v0[3], trk0;
+        eval_great_circle_state(ac, 0.0, &ac->lat_rad, &ac->lon_rad, v0, &trk0);
+        ac->hdg_rad   = trk0;
+        ac->vh_mps    = hypot(v0[0], v0[1]);
+        ac->vd_mps    = 0.0;
+        ac->roll_rad  = 0.0;
+        ac->pitch_rad = 0.0;
+    } else {
+        double vh, vh_dot, vd, vd_dot, yaw_rate;
+        eval_route_kinematics_at(ac->route_type, ac->base_speed_mps, ac->route_period_s,
+                                 ac->route_amp, ac->route_phase,
+                                 ac->lat_rad, ac->alt_m, ac->hdg_rad, 0.0,
+                                 &vh, &vh_dot, &vd, &vd_dot, &yaw_rate);
+        double g = geo_wgs84_gravity(ac->lat_rad, ac->alt_m);
+        double lat_acc = vh * yaw_rate;
+        ac->vh_mps    = vh;
+        ac->vd_mps    = vd;
+        ac->roll_rad  = atan2(lat_acc, g);
+        ac->pitch_rad = atan2(-vd, vh);
+        if (ac->roll_rad >  0.70) ac->roll_rad =  0.70;
+        if (ac->roll_rad < -0.70) ac->roll_rad = -0.70;
+        if (ac->pitch_rad >  0.35) ac->pitch_rad =  0.35;
+        if (ac->pitch_rad < -0.35) ac->pitch_rad = -0.35;
+    }
 
     double wn0, we0;
     eval_wind_at(ac, ac->lat_rad, ac->lon_rad, ac->alt_m, ac->hdg_rad, &wn0, &we0);
@@ -394,11 +474,41 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     if (fabs(cos_lat) < 1.0e-5) cos_lat = (cos_lat >= 0.0) ? 1.0e-5 : -1.0e-5;
 
     double t_rel = g_sim_time_s - ac->init_time_s;
-    double vh, vh_dot, vd, vd_dot, yaw_rate;
-    eval_route_kinematics_at(ac->route_type, ac->base_speed_mps, ac->route_period_s,
-                             ac->route_amp, ac->route_phase,
-                             ac->lat_rad, ac->alt_m, ac->hdg_rad, t_rel,
-                             &vh, &vh_dot, &vd, &vd_dot, &yaw_rate);
+    double vh = ac->base_speed_mps, vh_dot = 0.0, vd = 0.0, vd_dot = 0.0, yaw_rate = 0.0;
+    double trk_mid = ac->hdg_rad;
+    double v_mid[3] = {0.0, 0.0, 0.0};
+    double a_mid[3] = {0.0, 0.0, 0.0};
+    double gc_lat1 = ac->lat_rad, gc_lon1 = ac->lon_rad, gc_trk1 = ac->hdg_rad;
+    double lat_eval = ac->lat_rad;
+
+    if (ac->route_type == SIM_ROUTE_GREAT_CIRCLE) {
+        double lat0, lon0, v0[3], trk0;
+        double v1[3];
+        eval_great_circle_state(ac, t_rel,      &lat0,    &lon0,    v0, &trk0);
+        eval_great_circle_state(ac, t_rel + dt, &gc_lat1, &gc_lon1, v1, &gc_trk1);
+
+        double inv_dt = 1.0 / dt;
+        for (int i = 0; i < 3; ++i) {
+            v_mid[i] = 0.5 * (v0[i] + v1[i]);
+            a_mid[i] = (v1[i] - v0[i]) * inv_dt;
+        }
+        vh       = hypot(v_mid[0], v_mid[1]);
+        yaw_rate = geo_wrap_rad_pi(gc_trk1 - trk0) * inv_dt;
+        trk_mid  = geo_wrap_rad_2pi(trk0 + 0.5 * yaw_rate * dt);
+        lat_eval = 0.5 * (lat0 + gc_lat1);
+    } else {
+        eval_route_kinematics_at(ac->route_type, ac->base_speed_mps, ac->route_period_s,
+                                 ac->route_amp, ac->route_phase,
+                                 ac->lat_rad, ac->alt_m, ac->hdg_rad, t_rel,
+                                 &vh, &vh_dot, &vd, &vd_dot, &yaw_rate);
+        trk_mid = ac->hdg_rad + 0.5 * yaw_rate * dt;
+        v_mid[0] = vh * cos(trk_mid);
+        v_mid[1] = vh * sin(trk_mid);
+        v_mid[2] = vd;
+        a_mid[0] = vh_dot * cos(trk_mid) - vh * yaw_rate * sin(trk_mid);
+        a_mid[1] = vh_dot * sin(trk_mid) + vh * yaw_rate * cos(trk_mid);
+        a_mid[2] = vd_dot;
+    }
 
     double lat_acc = (ac->route_type == SIM_ROUTE_GREAT_CIRCLE) ? 0.0 : (vh * yaw_rate);
     double target_roll  = atan2(lat_acc, g);
@@ -411,7 +521,6 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     double roll_rate  = (target_roll - ac->roll_rad) / 0.6;
     double pitch_rate = (target_pitch - ac->pitch_rad) / 0.6;
 
-    double trk_mid   = ac->hdg_rad   + 0.5 * yaw_rate * dt;
     double roll_mid  = ac->roll_rad  + 0.5 * roll_rate * dt;
     double pitch_mid = ac->pitch_rad + 0.5 * pitch_rate * dt;
 
@@ -426,13 +535,6 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     double q_mid[4];
     geo_euler_to_quat(roll_mid, pitch_mid, nose_hdg_mid, q_mid);
 
-    double v_mid[3] = {vh * cos(trk_mid), vh * sin(trk_mid), vd};
-    double a_mid[3] = {
-        vh_dot * cos(trk_mid) - vh * yaw_rate * sin(trk_mid),
-        vh_dot * sin(trk_mid) + vh * yaw_rate * cos(trk_mid),
-        vd_dot
-    };
-
     double omega_nb_b[3] = {
         roll_rate - nose_yaw_rate * sin(pitch_mid),
         pitch_rate * cos(roll_mid) + nose_yaw_rate * sin(roll_mid) * cos(pitch_mid),
@@ -440,7 +542,7 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     };
 
     double gi[3], ai[3];
-    compute_ideal_imu(ac->lat_rad, ac->alt_m, v_mid, a_mid, q_mid, omega_nb_b, gi, ai);
+    compute_ideal_imu(lat_eval, ac->alt_m, v_mid, a_mid, q_mid, omega_nb_b, gi, ai);
 
     double g_std = ac->iru.cfg.gyro_noise_rad_s_sqrthz / sqrt(dt);
     double a_std = ac->iru.cfg.accel_noise_m_s2_sqrthz / sqrt(dt);
@@ -457,7 +559,17 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     }
     (void)iru_feed_imu(&ac->iru, &imu);
 
-    ac->hdg_rad   = geo_wrap_rad_2pi(ac->hdg_rad + yaw_rate * dt);
+    if (ac->route_type == SIM_ROUTE_GREAT_CIRCLE) {
+        ac->lat_rad = gc_lat1;
+        ac->lon_rad = gc_lon1;
+        ac->hdg_rad = gc_trk1;
+    } else {
+        ac->hdg_rad = geo_wrap_rad_2pi(ac->hdg_rad + yaw_rate * dt);
+        ac->lat_rad += v_mid[0] / (rm + ac->alt_m) * dt;
+        if (ac->lat_rad >  89.5 * DEG2RAD) ac->lat_rad =  89.5 * DEG2RAD;
+        if (ac->lat_rad < -89.5 * DEG2RAD) ac->lat_rad = -89.5 * DEG2RAD;
+        ac->lon_rad = geo_wrap_rad_pi(ac->lon_rad + v_mid[1] / ((rn + ac->alt_m) * cos_lat) * dt);
+    }
     ac->crab_rad  = geo_wrap_rad_pi(ac->crab_rad + crab_rate * dt);
     ac->roll_rad  += roll_rate * dt;
     ac->pitch_rad += pitch_rate * dt;
@@ -465,10 +577,6 @@ static void step_aircraft(SimAircraft *ac, double dt, uint64_t t_us) {
     ac->vd_mps    = vd;
     ac->alt_m     -= vd * dt;
     if (ac->alt_m < 300.0) ac->alt_m = 300.0;
-    ac->lat_rad += v_mid[0] / (rm + ac->alt_m) * dt;
-    if (ac->lat_rad >  89.5 * DEG2RAD) ac->lat_rad =  89.5 * DEG2RAD;
-    if (ac->lat_rad < -89.5 * DEG2RAD) ac->lat_rad = -89.5 * DEG2RAD;
-    ac->lon_rad = geo_wrap_rad_pi(ac->lon_rad + v_mid[1] / ((rn + ac->alt_m) * cos_lat) * dt);
 
     if (ac->fault_mask & SIM_FLT_GPS_RAMP) {
         /* Slow 4.0 m/s ramp drift designed to slip under chi-squared innovation gate */
@@ -746,6 +854,19 @@ int sim_sample_route(int idx, int num_pts) {
     if (num_pts > SIM_MAX_ROUTE_PTS) num_pts = SIM_MAX_ROUTE_PTS;
 
     const SimAircraft *ac = &g_fleet[idx];
+    if (ac->route_type == SIM_ROUTE_GREAT_CIRCLE) {
+        double total_t = ac->cycle_duration_s;
+        for (int p = 0; p < num_pts; ++p) {
+            double lat_p = 0.0, lon_p = 0.0;
+            eval_great_circle_state(ac, (total_t * (double)p) / (double)num_pts,
+                                    &lat_p, &lon_p, nullptr, nullptr);
+            g_route_buf[p * 3 + 0] = lat_p * RAD2DEG;
+            g_route_buf[p * 3 + 1] = lon_p * RAD2DEG;
+            g_route_buf[p * 3 + 2] = ac->init_alt_m;
+        }
+        return num_pts;
+    }
+
     double lat = ac->init_lat_rad;
     double lon = ac->init_lon_rad;
     double alt = ac->init_alt_m;
