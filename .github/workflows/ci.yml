@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-c23:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Clang C23 (Debug + ASan/UBSan)
+            compiler: clang
+            apt_pkg: clang
+            build_type: Debug
+            shared: "OFF"
+            c_flags: "-Werror -fsanitize=address,undefined -fno-omit-frame-pointer"
+            ld_flags: "-fsanitize=address,undefined"
+            run_demo: false
+          - name: Clang C23 (Release + Shared .so)
+            compiler: clang
+            apt_pkg: clang
+            build_type: Release
+            shared: "ON"
+            c_flags: "-Werror"
+            ld_flags: ""
+            run_demo: true
+          - name: GCC 14 C23 (Release + Static)
+            compiler: gcc-14
+            apt_pkg: gcc-14
+            build_type: Release
+            shared: "OFF"
+            c_flags: "-Werror"
+            ld_flags: ""
+            run_demo: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install toolchain (${{ matrix.apt_pkg }}, CMake, Ninja)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ${{ matrix.apt_pkg }} cmake ninja-build
+          ${{ matrix.compiler }} --version
+
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build/ci -G Ninja \
+            -DCMAKE_C_COMPILER=${{ matrix.compiler }} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DOPENADIRU_BUILD_SHARED=${{ matrix.shared }} \
+            -DCMAKE_C_FLAGS="${{ matrix.c_flags }}" \
+            -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.ld_flags }}" \
+            -DCMAKE_SHARED_LINKER_FLAGS="${{ matrix.ld_flags }}"
+          cmake --build build/ci
+
+      - name: Run CTest suite
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build/ci --output-on-failure -V
+
+      - name: Smoke-test CLI demo
+        if: ${{ matrix.run_demo }}
+        run: ./build/ci/openadiru_demo
+
+  wasm-and-visualizer:
+    name: Freestanding C23 WASM & Visualizer Typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install Clang (wasm32) & LLD
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld
+          clang --version
+          wasm-ld --version
+
+      - name: Compile C23 core + simulator to WebAssembly
+        run: bash visualizer/build_wasm.sh
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: visualizer/package-lock.json
+
+      - name: Install visualizer dependencies & run typecheck
+        working-directory: visualizer
+        run: |
+          npm ci
+          npm run typecheck

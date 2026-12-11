@@ -22,6 +22,7 @@ $sources = @(
     "src\iru\iru.c",
     "src\iru\iru_mech.c",
     "src\iru\iru_eskf.c",
+    "src\iru\iru_align.c",
     "src\wind.c",
     "visualizer\wasm\wasm_shim.c",
     "visualizer\wasm\sim_engine.c"

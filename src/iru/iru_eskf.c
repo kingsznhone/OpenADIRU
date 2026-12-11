@@ -1,4 +1,4 @@
-//===-- src/iru/iru_eskf.c - 15-state ESKF linear algebra core ---*- C17 -*-===//
+//===-- src/iru/iru_eskf.c - 15-state Wander-Azimuth ESKF core --*- C23 -*-===//
 //
 // Part of the OpenADIRU Project, under the GPLv3
 // See https://www.gnu.org/licenses/gpl-3.0.en.html#license-text for license information.
@@ -23,10 +23,11 @@ static void set_skew_block(double M[IRU_ESKF_DIM][IRU_ESKF_DIM],
 }
 
 void iru_eskf_propagate_covariance(IRU_Context *ctx,
-                                   const double C_bn[3][3],
-                                   const double f_n[3],
-                                   const double omega_ie_n[3],
-                                   const double omega_en_n[3],
+                                   const double C_bw[3][3],
+                                   const double f_w[3],
+                                   const double omega_ie_w[3],
+                                   const double omega_ew_w[3],
+                                   double inv_rxx, double inv_ryy, double inv_rxy,
                                    double rm, double rn, double g,
                                    double dt) {
     double F[IRU_ESKF_DIM][IRU_ESKF_DIM] = {};
@@ -36,45 +37,49 @@ void iru_eskf_propagate_covariance(IRU_Context *ctx,
     double rm_h = rm + ctx->alt_m;
     double rn_h = rn + ctx->alt_m;
     double r_avg = sqrt(rm_h * rn_h);
-    double tan_lat = tan(ctx->lat_rad);
 
-    /* dp/dt = dv */
+    /* dp_w/dt = dv_w - omega_ew_w x dp_w */
+    set_skew_block(F, 0, 0, omega_ew_w, -1.0);
     F[0][3] = 1.0;
     F[1][4] = 1.0;
     F[2][5] = 1.0;
 
-    /* dv/dt: gravity gradient, Coriolis, attitude coupling, accel bias */
+    /* dv_w/dt: gravity gradient, Coriolis, attitude coupling, accel bias */
     F[5][2] = 2.0 * g / r_avg;
 
     double cor_w[3] = {
-        2.0 * omega_ie_n[0] + omega_en_n[0],
-        2.0 * omega_ie_n[1] + omega_en_n[1],
-        2.0 * omega_ie_n[2] + omega_en_n[2]
+        2.0 * omega_ie_w[0] + omega_ew_w[0],
+        2.0 * omega_ie_w[1] + omega_ew_w[1],
+        2.0 * omega_ie_w[2] + omega_ew_w[2]
     };
     set_skew_block(F, 3, 3, cor_w, -1.0);
-    set_skew_block(F, 3, 6, f_n, -1.0);
+    set_skew_block(F, 3, 6, f_w, -1.0);
 
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
-            F[3 + i][9 + j] = -C_bn[i][j];
+            F[3 + i][9 + j] = -C_bw[i][j];
         }
     }
 
-    /* dpsi/dt: Schuler coupling, nav-frame rotation, gyro bias */
-    F[6][4] = -1.0 / rn_h;
-    F[7][3] =  1.0 / rm_h;
-    F[8][4] =  tan_lat / rn_h;
+    /*
+     * dpsi_w/dt: Free-azimuth Schuler coupling (omega_ew_w[2] == 0 everywhere ->
+     * NO tan(lat) term in F[8][*], completely non-singular over +/-90 deg poles).
+     */
+    F[6][3] = -inv_rxy;
+    F[6][4] = -inv_ryy;
+    F[7][3] =  inv_rxx;
+    F[7][4] =  inv_rxy;
 
-    double omega_in[3] = {
-        omega_ie_n[0] + omega_en_n[0],
-        omega_ie_n[1] + omega_en_n[1],
-        omega_ie_n[2] + omega_en_n[2]
+    double omega_iw[3] = {
+        omega_ie_w[0] + omega_ew_w[0],
+        omega_ie_w[1] + omega_ew_w[1],
+        omega_ie_w[2] + omega_ew_w[2]
     };
-    set_skew_block(F, 6, 6, omega_in, -1.0);
+    set_skew_block(F, 6, 6, omega_iw, -1.0);
 
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
-            F[6 + i][12 + j] = -C_bn[i][j];
+            F[6 + i][12 + j] = -C_bw[i][j];
         }
     }
 
@@ -141,6 +146,77 @@ void iru_eskf_propagate_covariance(IRU_Context *ctx,
     }
 }
 
+int iru_eskf_row_update(IRU_Context *ctx,
+                        const double h_row[IRU_ESKF_DIM],
+                        double residual, double sigma,
+                        double dx[IRU_ESKF_DIM]) {
+    if (sigma <= 0.0 || !isfinite(residual) || !isfinite(sigma)) {
+        return IRU_ERR_INVALID_DATA;
+    }
+
+    double Ph[IRU_ESKF_DIM];
+    double hP_h = 0.0;
+    double h_dx = 0.0;
+    for (int i = 0; i < IRU_ESKF_DIM; ++i) {
+        double sum = 0.0;
+        for (int j = 0; j < IRU_ESKF_DIM; ++j) {
+            sum += ctx->P[i][j] * h_row[j];
+        }
+        Ph[i] = sum;
+        hP_h += h_row[i] * sum;
+        h_dx += h_row[i] * dx[i];
+    }
+
+    double R = sigma * sigma;
+    double S = hP_h + R;
+    if (S <= 1.0e-18 || !isfinite(S)) return IRU_ERR_INVALID_DATA;
+
+    double innov = residual - h_dx;
+    if (ctx->cfg.innovation_gate_sigma > 0.0) {
+        if (fabs(innov) > ctx->cfg.innovation_gate_sigma * sqrt(S)) {
+            return IRU_ERR_OUTLIER_REJECTED;
+        }
+    }
+
+    double K[IRU_ESKF_DIM];
+    double inv_S = 1.0 / S;
+    for (int i = 0; i < IRU_ESKF_DIM; ++i) {
+        K[i] = Ph[i] * inv_S;
+        dx[i] += K[i] * innov;
+    }
+
+    /* Joseph stabilized covariance update: P = (I - K*h^T)*P*(I - K*h^T)^T + K*R*K^T */
+    double P_tmp[IRU_ESKF_DIM][IRU_ESKF_DIM];
+    for (int i = 0; i < IRU_ESKF_DIM; ++i) {
+        double ki = K[i];
+        for (int j = 0; j < IRU_ESKF_DIM; ++j) {
+            P_tmp[i][j] = ctx->P[i][j] - ki * Ph[j];
+        }
+    }
+    double P_tmp_h[IRU_ESKF_DIM];
+    for (int i = 0; i < IRU_ESKF_DIM; ++i) {
+        double sum = 0.0;
+        for (int j = 0; j < IRU_ESKF_DIM; ++j) {
+            sum += P_tmp[i][j] * h_row[j];
+        }
+        P_tmp_h[i] = sum;
+    }
+    for (int i = 0; i < IRU_ESKF_DIM; ++i) {
+        double ki = K[i];
+        double pth_i = P_tmp_h[i];
+        for (int j = i; j < IRU_ESKF_DIM; ++j) {
+            double val = P_tmp[i][j] - pth_i * K[j] + ki * R * K[j];
+            ctx->P[i][j] = val;
+            ctx->P[j][i] = val;
+        }
+    }
+
+    for (int i = 0; i < IRU_ESKF_DIM; ++i) {
+        if (ctx->P[i][i] < 1.0e-18) ctx->P[i][i] = 1.0e-18;
+    }
+    return IRU_OK;
+}
+
 int iru_eskf_scalar_update(IRU_Context *ctx, int state_idx,
                            double residual, double sigma,
                            double dx[IRU_ESKF_DIM]) {
@@ -191,29 +267,37 @@ int iru_eskf_scalar_update(IRU_Context *ctx, int state_idx,
 }
 
 void iru_eskf_inject_error(IRU_Context *ctx, const double dx[IRU_ESKF_DIM]) {
-    double rm, rn;
-    geo_wgs84_radii(ctx->lat_rad, &rm, &rn);
-    double cos_lat = cos(ctx->lat_rad);
-    if (fabs(cos_lat) < IRU_MIN_COS_LAT) {
-        cos_lat = (cos_lat >= 0.0) ? IRU_MIN_COS_LAT : -IRU_MIN_COS_LAT;
-    }
+    /* Singularity-free Wander-Azimuth position injection into q_we */
+    double C_we[3][3];
+    geo_quat_to_dcm(ctx->q_we, C_we);
+    double inv_rxx, inv_ryy, inv_rxy;
+    iru_wander_inv_radii(C_we, ctx->lat_rad, ctx->alt_m,
+                         &inv_rxx, &inv_ryy, &inv_rxy, nullptr, nullptr);
 
-    ctx->lat_rad = iru_clamp(ctx->lat_rad + dx[0] / (rm + ctx->alt_m),
-                             -89.9999 * IRU_DEG_TO_RAD, 89.9999 * IRU_DEG_TO_RAD);
-    ctx->lon_rad = geo_wrap_rad_pi(ctx->lon_rad + dx[1] / ((rn + ctx->alt_m) * cos_lat));
-    ctx->alt_m  -= dx[2];
+    double dtheta_we[3] = {
+         inv_rxy * dx[0] + inv_ryy * dx[1],
+        -inv_rxx * dx[0] - inv_rxy * dx[1],
+         0.0
+    };
+    double dq_we[4], q_we_new[4];
+    geo_quat_from_rotvec(dtheta_we, dq_we);
+    geo_quat_mul(ctx->q_we, dq_we, q_we_new);
+    geo_quat_normalize(q_we_new);
+    memcpy(ctx->q_we, q_we_new, sizeof(ctx->q_we));
 
-    ctx->vel_ned[0] += dx[3];
-    ctx->vel_ned[1] += dx[4];
-    ctx->vel_ned[2] += dx[5];
+    ctx->alt_m -= dx[2];
 
-    /* Nav-frame attitude error left-multiplies q_bn */
+    ctx->vel_w[0] += dx[3];
+    ctx->vel_w[1] += dx[4];
+    ctx->vel_w[2] += dx[5];
+
+    /* Wander-frame attitude error left-multiplies q_bw */
     double dpsi[3] = {dx[6], dx[7], dx[8]};
     double dq[4], q_new[4];
     geo_quat_from_rotvec(dpsi, dq);
-    geo_quat_mul(dq, ctx->q_bn, q_new);
+    geo_quat_mul(dq, ctx->q_bw, q_new);
     geo_quat_normalize(q_new);
-    memcpy(ctx->q_bn, q_new, sizeof(ctx->q_bn));
+    memcpy(ctx->q_bw, q_new, sizeof(ctx->q_bw));
 
     for (int i = 0; i < 3; ++i) {
         ctx->accel_bias[i] += dx[9 + i];
@@ -259,4 +343,6 @@ void iru_eskf_inject_error(IRU_Context *ctx, const double dx[IRU_ESKF_DIM]) {
             ctx->P[j][i] = avg;
         }
     }
+
+    iru_sync_derived_state(ctx);
 }

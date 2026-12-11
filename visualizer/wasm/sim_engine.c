@@ -134,23 +134,8 @@ static double rng_normal(void) {
 /* -------------------------------------------------------------------------- */
 
 static void isa_atmosphere(double alt_m, double *ps_pa, double *temp_k) {
-    constexpr double t0 = 288.15;
-    constexpr double L  = 0.0065;
-    constexpr double h1 = 11'000.0;
-    constexpr double t1 = 216.65;
-    constexpr double exp_inv = (STANDARD_GRAVITY * MOLAR_MASS_OF_AIR) / (UNIVERSAL_GAS_CONSTANT * L);
-
     if (alt_m < 0.0) alt_m = 0.0;
-    if (alt_m <= h1) {
-        double t = t0 - L * alt_m;
-        *temp_k = t;
-        *ps_pa  = STANDARD_PRESSURE_PA * pow(t / t0, exp_inv);
-    } else {
-        double p1 = STANDARD_PRESSURE_PA * pow(t1 / t0, exp_inv);
-        double k = -(STANDARD_GRAVITY * MOLAR_MASS_OF_AIR) / (UNIVERSAL_GAS_CONSTANT * t1);
-        *temp_k = t1;
-        *ps_pa  = p1 * pow(2.71828182845904523536, k * (alt_m - h1));
-    }
+    get_isa_atmosphere(alt_m, ps_pa, temp_k);
 }
 
 static void global_wind_to(double lat_rad, double lon_rad, double alt_m, double *wn_to, double *we_to) {

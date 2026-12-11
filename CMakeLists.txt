@@ -19,6 +19,7 @@ set(OPENADIRU_SOURCES
     src/iru/iru.c
     src/iru/iru_mech.c
     src/iru/iru_eskf.c
+    src/iru/iru_align.c
     src/wind.c
 )
 

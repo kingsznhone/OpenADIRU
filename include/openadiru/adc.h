@@ -18,6 +18,7 @@
 #define OPENADIRU_ADC_H
 
 #include "openadiru/export.h"
+#include <stddef.h>
 
 #define RAYLEIGH_EQUATION_MAX_ITER 10
 #define RAYLEIGH_EQUATION_TOL      0.0001
@@ -26,7 +27,7 @@
 #define STANDARD_GRAVITY       9.80665
 #define STANDARD_PRESSURE_PA   101'325.0
 #define UNIVERSAL_GAS_CONSTANT 8.31446261815324
-#define MOLAR_MASS_OF_AIR      0.0289628
+#define MOLAR_MASS_OF_AIR      0.0289644
 #define TAT_RECOVERY_FACTOR    1.0
 
 #ifdef __cplusplus
@@ -37,6 +38,7 @@ extern "C" {
 /* Layer 1: Stateless Air Data physics formulas                               */
 /* -------------------------------------------------------------------------- */
 
+OPENADIRU_API void get_isa_atmosphere(double altitude_m, double *pressure_pa, double *temperature_k);
 [[nodiscard]] OPENADIRU_API double get_pressure_altitude(double ambient_pressure, double QNH);
 [[nodiscard]] OPENADIRU_API double get_sonic_speed(double SAT);
 [[nodiscard]] OPENADIRU_API double get_static_temperature(double mach, double TAT);
@@ -92,13 +94,32 @@ typedef struct ADC_ProbeSample {
     double   aoa_deg;            /* Angle of Attack (deg) */
 } ADC_ProbeSample;
 
+/*
+ * Optional Static Source Error Correction (SSEC) callback & 2D Mach-AOA LUT.
+ * Returns dimensionless static pressure error coefficient:
+ *   Delta_Cp = (Ps_measured - Ps_true) / (Pt - Ps_measured)
+ * so true free-stream static pressure is recovered as:
+ *   Ps_true = Ps_measured - Delta_Cp * (Pt - Ps_measured).
+ */
+typedef double (*ADC_SsecFn)(double mach_ind, double aoa_deg, void *user_ctx);
+
+typedef struct ADC_SsecLut {
+    const double *mach_grid;  /* Increasing indicated Mach breakpoints [mach_count] */
+    size_t        mach_count; /* >= 1 */
+    const double *aoa_grid;   /* Increasing AOA breakpoints in deg [aoa_count] (nullable if aoa_count == 1) */
+    size_t        aoa_count;  /* >= 1 */
+    const double *delta_cp;   /* Row-major [mach_count * aoa_count] Delta_Cp table */
+} ADC_SsecLut;
+
 typedef struct ADC_Config {
-    double tat_recovery_factor; /* TAT probe recovery factor (0.75..1.0, default 1.0) */
-    double default_qnh_pa;      /* Initial altimeter setting (Pa, default 101325.0) */
-    double pressure_lpf_tau_s;  /* First-order LPF time constant for Ps/Pt (s; <=0 off) */
-    double vsi_lpf_tau_s;       /* First-order LPF time constant for baro VSI (s; <=0 off) */
-    double cas_rate_lpf_tau_s;  /* First-order LPF time constant for CAS trend (s; <=0 off) */
-    double probe_timeout_s;     /* Probe staleness timeout (s; <=0 off) */
+    double     tat_recovery_factor; /* TAT probe recovery factor (0.75..1.0, default 1.0) */
+    double     default_qnh_pa;      /* Initial altimeter setting (Pa, default 101325.0) */
+    double     pressure_lpf_tau_s;  /* First-order LPF time constant for Ps/Pt (s; <=0 off) */
+    double     vsi_lpf_tau_s;       /* First-order LPF time constant for baro VSI (s; <=0 off) */
+    double     cas_rate_lpf_tau_s;  /* First-order LPF time constant for CAS trend (s; <=0 off) */
+    double     probe_timeout_s;     /* Probe staleness timeout (s; <=0 off) */
+    ADC_SsecFn ssec_fn;             /* Optional SSEC callback (nullptr = disabled) */
+    void      *ssec_ctx;            /* User context passed to ssec_fn (e.g. const ADC_SsecLut *) */
 } ADC_Config;
 
 typedef struct ADC_Context {
@@ -155,7 +176,10 @@ typedef struct ADC_Output {
     double     sat_k;
     double     sonic_speed_mps;
     double     aoa_deg;
+    double     ssec_delta_p_pa;    /* Applied SSEC static correction Ps_corr - Ps_meas (Pa) */
 } ADC_Output;
+
+[[nodiscard]] OPENADIRU_API double adc_ssec_lut_eval(double mach_ind, double aoa_deg, void *lut_ctx);
 
 OPENADIRU_API void adc_config_default(ADC_Config *cfg);
 [[nodiscard]] OPENADIRU_API int adc_init(ADC_Context *ctx, const ADC_Config *cfg);

@@ -17,6 +17,85 @@ static constexpr double MAX_TAT_K       = 850.0; /* Covers supersonic high-altit
 static constexpr double MIN_QNH_PA      = 80'000.0;
 static constexpr double MAX_QNH_PA      = 115'000.0;
 static constexpr double PITOT_FAULT_MARGIN_PA = 200.0;
+static constexpr double MAX_SSEC_ABS_DCP      = 0.5;
+
+static void lut_find_bracket(const double *grid, size_t count, double val,
+                             size_t *i0, size_t *i1, double *frac) {
+    if (count <= 1 || grid == nullptr || val <= grid[0]) {
+        *i0 = 0;
+        *i1 = 0;
+        *frac = 0.0;
+        return;
+    }
+    if (val >= grid[count - 1]) {
+        *i0 = count - 1;
+        *i1 = count - 1;
+        *frac = 0.0;
+        return;
+    }
+    size_t lo = 0;
+    size_t hi = count - 1;
+    while (lo + 1 < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (grid[mid] <= val) lo = mid;
+        else hi = mid;
+    }
+    *i0 = lo;
+    *i1 = hi;
+    double span = grid[hi] - grid[lo];
+    *frac = (span > 1.0e-12) ? ((val - grid[lo]) / span) : 0.0;
+}
+
+double adc_ssec_lut_eval(double mach_ind, double aoa_deg, void *lut_ctx) {
+    if (lut_ctx == nullptr || !isfinite(mach_ind) || !isfinite(aoa_deg)) return 0.0;
+    const ADC_SsecLut *lut = (const ADC_SsecLut *)lut_ctx;
+    if (lut->delta_cp == nullptr || lut->mach_count == 0 || lut->aoa_count == 0) return 0.0;
+    if (lut->mach_count > 1 && lut->mach_grid == nullptr) return 0.0;
+    if (lut->aoa_count > 1 && lut->aoa_grid == nullptr) return 0.0;
+
+    size_t m0 = 0, m1 = 0, a0 = 0, a1 = 0;
+    double fm = 0.0, fa = 0.0;
+    lut_find_bracket(lut->mach_grid, lut->mach_count, mach_ind, &m0, &m1, &fm);
+    lut_find_bracket(lut->aoa_grid, lut->aoa_count, aoa_deg, &a0, &a1, &fa);
+
+    size_t cols = lut->aoa_count;
+    double c00 = lut->delta_cp[m0 * cols + a0];
+    double c01 = lut->delta_cp[m0 * cols + a1];
+    double c10 = lut->delta_cp[m1 * cols + a0];
+    double c11 = lut->delta_cp[m1 * cols + a1];
+
+    double c0 = c00 + fa * (c01 - c00);
+    double c1 = c10 + fa * (c11 - c10);
+    double out = c0 + fm * (c1 - c0);
+    return isfinite(out) ? out : 0.0;
+}
+
+static double adc_effective_static_pressure(const ADC_Context *ctx,
+                                            bool total_ok, bool aoa_ok,
+                                            double *delta_p_out) {
+    double ps_meas = ctx->static_pressure_pa;
+    if (delta_p_out != nullptr) *delta_p_out = 0.0;
+
+    if (ctx->cfg.ssec_fn == nullptr || !total_ok) return ps_meas;
+    double qc_meas = ctx->total_pressure_pa - ps_meas;
+    if (qc_meas <= 0.0) return ps_meas;
+
+    double mach_ind = get_mach_number(ps_meas, ctx->total_pressure_pa);
+    double aoa_deg  = aoa_ok ? ctx->aoa_deg : 0.0;
+    double dcp      = ctx->cfg.ssec_fn(mach_ind, aoa_deg, ctx->cfg.ssec_ctx);
+    if (!isfinite(dcp)) return ps_meas;
+    if (dcp < -MAX_SSEC_ABS_DCP) dcp = -MAX_SSEC_ABS_DCP;
+    if (dcp >  MAX_SSEC_ABS_DCP) dcp =  MAX_SSEC_ABS_DCP;
+
+    double delta_p = -dcp * qc_meas;
+    double ps_corr = ps_meas + delta_p;
+    if (!isfinite(ps_corr) || ps_corr < MIN_STATIC_P_PA || ps_corr > MAX_STATIC_P_PA) {
+        return ps_meas;
+    }
+
+    if (delta_p_out != nullptr) *delta_p_out = delta_p;
+    return ps_corr;
+}
 
 static double lpf_step(double prev, double raw, double dt_s, double tau_s) {
     if (tau_s <= 0.0 || dt_s <= 0.0) return raw;
@@ -55,7 +134,9 @@ void adc_config_default(ADC_Config *cfg) {
         .pressure_lpf_tau_s  = 0.05,
         .vsi_lpf_tau_s       = 0.5,
         .cas_rate_lpf_tau_s  = 0.5,
-        .probe_timeout_s     = 2.0
+        .probe_timeout_s     = 2.0,
+        .ssec_fn             = nullptr,
+        .ssec_ctx            = nullptr
     };
 }
 
@@ -160,9 +241,22 @@ int adc_feed_probe(ADC_Context *ctx, const ADC_ProbeSample *sample) {
 
     ctx->last_update_us = sample->timestamp_us;
 
+    /* Pitot plausibility check first (against raw measured Ps) so SSEC degrades on pitot fault */
+    if (ctx->has_static_p && ctx->has_total_p) {
+        ctx->pitot_fault = (ctx->total_pressure_pa < ctx->static_pressure_pa - PITOT_FAULT_MARGIN_PA);
+    }
+
+    uint64_t now = ctx->last_update_us;
+    double timeout = ctx->cfg.probe_timeout_s;
+    bool total_ok = !probe_is_stale(now, ctx->last_total_p_us, ctx->has_total_p, timeout) && !ctx->pitot_fault;
+    bool aoa_ok   = !probe_is_stale(now, ctx->last_aoa_us, ctx->has_aoa, timeout);
+    double ps_eff = ctx->has_static_p
+                        ? adc_effective_static_pressure(ctx, total_ok, aoa_ok, nullptr)
+                        : ctx->static_pressure_pa;
+
     /* Barometric VSI is derived from standard pressure altitude (immune to QNH knob changes) */
     if (updated_static) {
-        double pa = get_pressure_altitude(ctx->static_pressure_pa, STANDARD_PRESSURE_PA);
+        double pa = get_pressure_altitude(ps_eff, STANDARD_PRESSURE_PA);
         if (ctx->has_prev_alt && dt_static > 1.0e-4) {
             double raw_vsi = (pa - ctx->prev_pressure_alt_m) / dt_static;
             ctx->vertical_speed_mps = lpf_step(ctx->vertical_speed_mps, raw_vsi, dt_static, ctx->cfg.vsi_lpf_tau_s);
@@ -171,19 +265,16 @@ int adc_feed_probe(ADC_Context *ctx, const ADC_ProbeSample *sample) {
         ctx->has_prev_alt = true;
     }
 
-    /* Pitot plausibility check & CAS trend rate */
-    if (ctx->has_static_p && ctx->has_total_p) {
-        ctx->pitot_fault = (ctx->total_pressure_pa < ctx->static_pressure_pa - PITOT_FAULT_MARGIN_PA);
-        if (!ctx->pitot_fault && (updated_total || updated_static)) {
-            double dt_cas = (dt_airspeed > 0.0) ? dt_airspeed : dt_static;
-            double cas = get_calibrated_airspeed(ctx->static_pressure_pa, ctx->total_pressure_pa);
-            if (ctx->has_prev_cas && dt_cas > 1.0e-4) {
-                double raw_rate = (cas - ctx->prev_cas_mps) / dt_cas;
-                ctx->cas_rate_mps2 = lpf_step(ctx->cas_rate_mps2, raw_rate, dt_cas, ctx->cfg.cas_rate_lpf_tau_s);
-            }
-            ctx->prev_cas_mps = cas;
-            ctx->has_prev_cas = true;
+    /* CAS trend rate */
+    if (ctx->has_static_p && ctx->has_total_p && !ctx->pitot_fault && (updated_total || updated_static)) {
+        double dt_cas = (dt_airspeed > 0.0) ? dt_airspeed : dt_static;
+        double cas = get_calibrated_airspeed(ps_eff, ctx->total_pressure_pa);
+        if (ctx->has_prev_cas && dt_cas > 1.0e-4) {
+            double raw_rate = (cas - ctx->prev_cas_mps) / dt_cas;
+            ctx->cas_rate_mps2 = lpf_step(ctx->cas_rate_mps2, raw_rate, dt_cas, ctx->cfg.cas_rate_lpf_tau_s);
         }
+        ctx->prev_cas_mps = cas;
+        ctx->has_prev_cas = true;
     }
 
     adc_recompute_status(ctx);
@@ -202,26 +293,32 @@ int adc_get_output(const ADC_Context *ctx, ADC_Output *out) {
     bool tat_ok    = !probe_is_stale(now, ctx->last_tat_us, ctx->has_tat, timeout);
     bool aoa_ok    = !probe_is_stale(now, ctx->last_aoa_us, ctx->has_aoa, timeout);
 
+    double ssec_dp = 0.0;
+    double ps_eff = static_ok
+                        ? adc_effective_static_pressure(ctx, total_ok, aoa_ok, &ssec_dp)
+                        : ctx->static_pressure_pa;
+
     *out = (ADC_Output){
         .timestamp_us       = now,
         .status             = ctx->status,
         .qnh_pa             = ctx->qnh_pa,
-        .static_pressure_pa = ctx->static_pressure_pa,
-        .total_pressure_pa  = ctx->total_pressure_pa
+        .static_pressure_pa = ps_eff,
+        .total_pressure_pa  = ctx->total_pressure_pa,
+        .ssec_delta_p_pa    = ssec_dp
     };
 
     if (static_ok) {
         out->valid_outputs       |= ADC_OUT_ALTITUDE;
-        out->pressure_altitude_m  = get_pressure_altitude(ctx->static_pressure_pa, STANDARD_PRESSURE_PA);
-        out->baro_altitude_m      = get_pressure_altitude(ctx->static_pressure_pa, ctx->qnh_pa);
+        out->pressure_altitude_m  = get_pressure_altitude(ps_eff, STANDARD_PRESSURE_PA);
+        out->baro_altitude_m      = get_pressure_altitude(ps_eff, ctx->qnh_pa);
         out->vertical_speed_mps   = ctx->vertical_speed_mps;
     }
 
     if (static_ok && total_ok) {
         out->valid_outputs |= ADC_OUT_AIRSPEED;
-        out->mach           = get_mach_number(ctx->static_pressure_pa, ctx->total_pressure_pa);
-        out->cas_mps        = get_calibrated_airspeed(ctx->static_pressure_pa, ctx->total_pressure_pa);
-        out->eas_mps        = get_equivalent_airspeed(out->mach, ctx->static_pressure_pa);
+        out->mach           = get_mach_number(ps_eff, ctx->total_pressure_pa);
+        out->cas_mps        = get_calibrated_airspeed(ps_eff, ctx->total_pressure_pa);
+        out->eas_mps        = get_equivalent_airspeed(out->mach, ps_eff);
         out->cas_rate_mps2  = ctx->cas_rate_mps2;
     }
 

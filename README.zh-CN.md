@@ -29,7 +29,7 @@
 
 > 在线静态演示页面（GitHub Pages）：**[https://kingsznhone.github.io/OpenADIRU/](https://kingsznhone.github.io/OpenADIRU/)**
 
-`visualizer/` 直接使用 `clang --target=wasm32 -std=c23` 将真实的 OpenADIRU C23 核心库与 50 Hz 多机仿真引擎编译为约 50 KB 的独立 `.wasm` 模块（无需 Emscripten）：
+`visualizer/` 直接使用 `clang --target=wasm32 -std=c23` 将真实的 OpenADIRU C23 核心库与 50 Hz 多机仿真引擎编译为约 66 KB 的独立 `.wasm` 模块（无需 Emscripten）：
 
 - **5 类覆盖全飞行包线的机型与专属 3D 剪影**：
   - **C172**：本场低空训练（~4,000 ft，113 kt，MEMS IMU，8 字/盘旋起落航线）
@@ -47,18 +47,20 @@
 ## 核心库功能清单
 
 ### 大气数据基准 ADR（[`adc.h`](include/openadiru/adc.h)）
-- [x] ISA 气压高度与 QNH 修正海压高度（跨 11 km 对流层顶连续平滑）
+- [x] 完整多段 **USSA 1976 / ICAO Doc 7488** 标准大气模型（`0–84.852 km`，各层边界严格 $C^0$ 连续，提供正向 `get_isa_atmosphere()` 与反算 `get_pressure_altitude()`）
 - [x] 音速与外界静温 SAT 解算（支持自定义 TAT 探头恢复系数，支持超声速高总温至 `850 K`）
-- [x] 亚声速圣维南公式 & 超声速**瑞利正激波皮托管求解器**（已通过 Mach 3.2 / FL800 实测验证）
+- [x] 亚声速圣维南公式 & 带区间保护的**瑞利正激波皮托管求解器**（解析导数，已覆盖 Mach `1–10` 与 FL800 验证）
 - [x] 校准空速（CAS）、当量空速（EAS）、真空速（TAS）
+- [x] **静压源误差修正（SSEC）**：支持自定义 `ADC_SsecFn` 回调与内置零堆分配二维 `Mach × AOA` 双线性查表（`adc_ssec_lut_eval`），皮托管故障时自动平滑降级归零
 - [x] 有状态 ADR 模块（`ADC_Context`）：异步多速率探头输入、变步长一阶低通滤波、抗 QNH 旋钮干扰的气压 VSI、CAS 变化率趋势、皮托管堵塞与探头超时故障隔离
 
 ### 惯性基准单元 IRU（[`iru.h`](include/openadiru/iru.h)）
-- [x] WGS-84 椭球捷联惯导力学编排（地球自转角速度、输运率、科氏加速度、Somigliana 正常重力）
-- [x] 标量优先 Hamilton 四元数姿态运动学（FRD 机体系 → NED 导航系）
-- [x] 完整 **15 状态误差状态卡尔曼滤波器（ESKF）**（`δp, δv, δψ, δb_a, δb_g`），含舒勒耦合、Joseph 稳定序贯更新、新息门控与**发散死锁自适应协方差重捕获**
+- [x] **无奇点游移方位（Wander-Azimuth）** WGS-84 椭球捷联惯导力学编排（`q_we`、`q_bw`、`vel_w`、地球自转、椭球输运率、科氏加速度、Somigliana 正常重力），支持正北/正南极点直飞穿越并输出 `wander_angle_deg` 与极区连续的 `grid_heading_deg`
+- [x] 严格正交 $SO(3)$ Hamilton 四元数姿态/速度更新，内置 **Savage 双子样圆锥、旋转与划桨误差补偿**
+- [x] 完整 **15 状态游移方位 ESKF**（`δp, δv, δψ, δb_a, δb_g`），彻底消除极区 `tan(lat)` 奇异；含舒勒耦合、Joseph 稳定标量/行向量更新、**IMU–GNSS 杆臂补偿**（`gnss_lever_arm_b` 含姿态耦合量测雅可比）、新息门控与**带运动学自洽校验的 Tier-1 协方差重捕获**（默认保留已收敛的加计/陀螺零偏）
+- [x] **两阶段静态自对准**（`iru_align_init`、`iru_align_feed_imu`、`iru_align_feed_mag`、`iru_align_get_status`）：解析重力调平 + 地球自转陀螺罗盘寻北（RLG/FOG）或 WMM 磁罗盘辅助（MEMS），含真机级 `CHECK IRS POS` 纬度交叉自检、地面晃动重启与高纬保护，以及 5 Hz ZUPT ESKF 精对准
 - [x] 通用推送接口：同时支持角速率/比力（`RATE`）与角增量/速度增量（`DELTA`）IMU，灵活 GNSS `valid_flags`（位置 / 高度 / 三维速度 / 地速+航迹），支持磁通门航向与气压高度垂直通道阻尼，断星自动切换 `DEAD_RECKONING`
-- [x] 内置 `iru_config_default_rlg` / `iru_config_default_mems` 器件噪声预设，支持多实例独立运行（ADIRU 1/2/3 余度架构）
+- [x] 内置 `iru_config_default_rlg` / `iru_config_default_mems` 器件噪声预设，全库无全局可变状态，便于上层调用方实例化多路独立 ADIRU 1/2/3 通道做外部表决与余度管理
 
 ### 世界地磁模型 WMM（[`wmm.h`](include/openadiru/wmm.h)）
 - [x] 12 阶施密特半归一化球谐 **NOAA WMM-2025**（2025.0–2030.0），支持高度与长期变化率修正
@@ -71,10 +73,11 @@
 - [x] Vincenty 椭球大地线正反解（[`vincenty.h`](include/openadiru/vincenty.h)）
 - [x] 航空常用单位换算（[`converter.h`](include/openadiru/converter.h)）
 
-### 后续路线图
-- [ ] 静基座陀螺罗经自对准（`iru_align_feed_imu`）
-- [ ] 三余度（TMR）ADIRU 1/2/3 中值表决层
-- [ ] 极区游移方位（Wander-Azimuth）与网格航向模式
+### 架构边界与里程碑
+- [x] 完整 USSA 1976 / ICAO Doc 7488 分层大气模型与静压源误差修正（SSEC）
+- [x] 极区无奇点游移方位（Wander-Azimuth）编排与连续网格航向模式
+- [x] 两阶段静基座陀螺罗经 + ZUPT 自对准（`iru_align_feed_imu`）
+- **单通道核心职责边界**：参照真实机载 ADIRU 架构，`libopenadiru` 专注做好独立单通道物理链路与状态估计；三余度（TMR）中值表决与跨通道 FDIR 由上层飞控/显示集成方实例化多组 `ADC_Context` / `IRU_Context` 承担。
 
 ---
 
@@ -98,7 +101,7 @@ OpenADIRU/
 │   └── converter.h          # 航空单位换算
 ├── src/
 │   ├── adc/                 # adc_math.c, adc.c
-│   ├── iru/                 # iru.c, iru_mech.c, iru_eskf.c, iru_internal.h
+│   ├── iru/                 # iru.c, iru_mech.c, iru_eskf.c, iru_align.c, iru_internal.h
 │   ├── wmm/                 # wmm.c, wmm2025_data.h
 │   └── geo.c, wind.c, vincenty.c, converter.c
 ├── examples/demo.c          # 端到端 ADR + IRU + Wind 命令行示例
@@ -195,6 +198,7 @@ Wind_Result wind = {};
 
 OpenADIRU 全部物理方程与状态估计模型均来源于公开学术文献与政府/国际民航标准：
 
+- **Paul G. Savage (1998)** — *Strapdown Inertial Navigation Integration Algorithm Design*（圆锥/划桨补偿与游移方位编排）
 - **Paul D. Groves** — *Principles of GNSS, Inertial, and Multisensor Integrated Navigation Systems*
 - **Joan Solà** — *Quaternion kinematics for the error-state Kalman filter*（`arXiv:1711.02508`）
 - **NASA RP-1046** — *Measurement of Aircraft Speed and Altitude*（圣维南公式与超声速瑞利激波皮托方程）

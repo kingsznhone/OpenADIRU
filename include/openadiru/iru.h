@@ -25,15 +25,31 @@ typedef enum IRU_Error OPENADIRU_ENUM_BASE(int32_t) {
     IRU_ERR_NOT_INITIALIZED = -2,
     IRU_ERR_INVALID_DT = -3,
     IRU_ERR_INVALID_DATA = -4,
-    IRU_ERR_OUTLIER_REJECTED = -5
+    IRU_ERR_OUTLIER_REJECTED = -5,
+    IRU_ERR_LAT_MISMATCH = -6,
+    IRU_ERR_MOTION_DETECTED = -7,
+    IRU_ERR_HIGH_LATITUDE = -8
 } IRU_Error;
 
 typedef enum IRU_Status OPENADIRU_ENUM_BASE(uint8_t) {
     IRU_STATUS_UNINITIALIZED = 0,
     IRU_STATUS_NAV = 1,
     IRU_STATUS_DEAD_RECKONING = 2,
-    IRU_STATUS_FAULT = 3
+    IRU_STATUS_FAULT = 3,
+    IRU_STATUS_ALIGNING = 4
 } IRU_Status;
+
+typedef enum IRU_AlignMode OPENADIRU_ENUM_BASE(uint8_t) {
+    IRU_ALIGN_GYROCOMPASS = 0, /* RLG/FOG: gravity leveling + Earth-rate gyrocompassing */
+    IRU_ALIGN_MAG         = 1  /* MEMS: gravity leveling + magnetometer/WMM heading aiding */
+} IRU_AlignMode;
+
+typedef enum IRU_AlignStage OPENADIRU_ENUM_BASE(uint8_t) {
+    IRU_ALIGN_STAGE_IDLE     = 0,
+    IRU_ALIGN_STAGE_COARSE   = 1,
+    IRU_ALIGN_STAGE_FINE     = 2,
+    IRU_ALIGN_STAGE_COMPLETE = 3
+} IRU_AlignStage;
 
 typedef enum IRU_ImuMode OPENADIRU_ENUM_BASE(uint8_t) {
     IRU_IMU_MODE_RATE = 0,
@@ -107,9 +123,64 @@ typedef struct IRU_Config {
     double           init_gyro_bias_sigma_rad_s;
     double           gnss_timeout_s;
     double           innovation_gate_sigma;
+    double           gnss_lever_arm_b[3];     /* IMU-to-GNSS lever arm in FRD body frame (m) */
+    uint32_t         gnss_reacq_reject_count; /* Consecutive consistent rejects before Tier-1 reacq (0 = off) */
+    bool             gnss_reacq_reset_biases; /* false = preserve converged IMU biases during Tier-1 reacq */
     double           decimal_year;
     const WMM_Model *wmm_model;
 } IRU_Config;
+
+typedef struct IRU_AlignConfig {
+    IRU_AlignMode mode;
+    double        lat_deg;                  /* Entered present position latitude (deg) */
+    double        lon_deg;                  /* Entered present position longitude (deg) */
+    double        alt_m;                    /* Entered present position altitude (m) */
+    double        coarse_duration_s;        /* Stage 1 analytic averaging duration (s) */
+    double        fine_duration_s;          /* Stage 2 ZUPT ESKF duration (s; 0 = coarse only) */
+    double        zupt_vel_sigma_mps;       /* ZUPT velocity measurement noise (m/s) */
+    double        max_lat_mismatch_deg;     /* Latitude cross-check limit (deg; <=0 disables) */
+    double        max_gyrocompass_lat_deg;  /* Maximum |lat| for pure gyrocompassing (deg) */
+    double        motion_accel_thresh_m_s2; /* Coarse excess motion | |f| - g | limit (<=0 off) */
+    double        motion_gyro_thresh_rad_s; /* Coarse excess motion |omega| limit (<=0 off) */
+    bool          has_known_heading;        /* Optional external true heading override */
+    double        known_heading_deg;        /* External true heading (deg) when override enabled */
+} IRU_AlignConfig;
+
+typedef struct IRU_AlignStatus {
+    IRU_AlignStage stage;
+    double         progress;            /* 0.0 .. 1.0 */
+    double         elapsed_s;
+    double         roll_deg;
+    double         pitch_deg;
+    double         heading_true_deg;
+    double         heading_sigma_deg;
+    bool           has_estimated_lat;
+    double         estimated_lat_deg;   /* Latitude inferred from gravity & Earth-rate angle */
+    double         lat_residual_deg;    /* estimated_lat_deg - entered lat_deg */
+    bool           lat_mismatch;        /* True if |lat_residual_deg| > max_lat_mismatch_deg */
+    bool           motion_detected;     /* True if last coarse sample triggered motion restart */
+    uint32_t       motion_restarts;
+} IRU_AlignStatus;
+
+typedef struct IRU_AlignState {
+    IRU_AlignConfig cfg;
+    IRU_AlignStage  stage;
+    double          coarse_elapsed_s;
+    double          fine_elapsed_s;
+    double          zupt_accum_s;
+    double          sum_accel[3];
+    double          sum_gyro[3];
+    double          sum_dt;
+    double          sum_mag_sin;
+    double          sum_mag_cos;
+    uint32_t        mag_samples;
+    bool            has_estimated_lat;
+    double          estimated_lat_deg;
+    double          lat_residual_deg;
+    bool            lat_mismatch;
+    bool            motion_detected;
+    uint32_t        motion_restarts;
+} IRU_AlignState;
 
 typedef struct IRU_Context {
     IRU_Config cfg;
@@ -121,6 +192,13 @@ typedef struct IRU_Context {
     bool     has_gnss_fix;
     uint32_t gnss_reject_streak;
 
+    /* Authoritative singularity-free Wander-Azimuth navigation state */
+    double q_we[4];     /* Wander-frame to ECEF unit quaternion (encodes lat, lon, wander) */
+    double vel_w[3];    /* Velocity in wander-azimuth local-level frame (m/s) */
+    double q_bw[4];     /* FRD body to wander-azimuth local-level unit quaternion */
+    double wander_rad;  /* Azimuth of wander +X axis clockwise from True North (rad) */
+
+    /* Synchronized geodetic / NED projections (kept updated for compatibility) */
     double lat_rad;
     double lon_rad;
     double alt_m;
@@ -129,7 +207,25 @@ typedef struct IRU_Context {
     double accel_bias[3];
     double gyro_bias[3];
 
+    /* Previous IMU increments for Savage two-sample coning & sculling + lever-arm rate */
+    bool   has_prev_delta;
+    double prev_dt_s;
+    double prev_dtheta[3];
+    double prev_dv[3];
+    double last_omega_ib_b[3];
+
+    /* Rejected GNSS kinematic self-consistency tracker for safe reacquisition */
+    bool     has_rejected_gnss;
+    uint64_t last_rejected_gnss_us;
+    double   last_rejected_lat_rad;
+    double   last_rejected_lon_rad;
+    double   last_rejected_alt_m;
+    double   last_rejected_vel_ned[3];
+
     double P[IRU_ESKF_DIM][IRU_ESKF_DIM];
+
+    /* Static self-alignment state (active when status == IRU_STATUS_ALIGNING) */
+    IRU_AlignState align;
 } IRU_Context;
 
 typedef struct IRU_Output {
@@ -154,12 +250,21 @@ typedef struct IRU_Output {
     double             pos_v_sigma_m;
     double             heading_sigma_deg;
     enum BLACKOUT_ZONE mag_boz;
+    double             wander_angle_deg;
+    double             grid_heading_deg;
 } IRU_Output;
 
 OPENADIRU_API void iru_config_default_rlg(IRU_Config *cfg);
 OPENADIRU_API void iru_config_default_mems(IRU_Config *cfg);
 
 [[nodiscard]] OPENADIRU_API int iru_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_InitState *init);
+
+OPENADIRU_API void iru_align_config_default(IRU_AlignConfig *acfg, IRU_AlignMode mode);
+[[nodiscard]] OPENADIRU_API int iru_align_init(IRU_Context *ctx, const IRU_Config *cfg, const IRU_AlignConfig *acfg);
+[[nodiscard]] OPENADIRU_API int iru_align_feed_imu(IRU_Context *ctx, const IRU_ImuSample *imu);
+[[nodiscard]] OPENADIRU_API int iru_align_feed_mag(IRU_Context *ctx, const IRU_MagSample *mag);
+[[nodiscard]] OPENADIRU_API int iru_align_get_status(const IRU_Context *ctx, IRU_AlignStatus *out);
+
 [[nodiscard]] OPENADIRU_API int iru_feed_imu(IRU_Context *ctx, const IRU_ImuSample *imu);
 [[nodiscard]] OPENADIRU_API int iru_feed_gnss(IRU_Context *ctx, const IRU_GnssSample *gnss);
 [[nodiscard]] OPENADIRU_API int iru_feed_mag(IRU_Context *ctx, const IRU_MagSample *mag);

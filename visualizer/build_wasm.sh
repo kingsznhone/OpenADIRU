@@ -25,6 +25,7 @@ SOURCES=(
   "${REPO_ROOT}/src/iru/iru.c"
   "${REPO_ROOT}/src/iru/iru_mech.c"
   "${REPO_ROOT}/src/iru/iru_eskf.c"
+  "${REPO_ROOT}/src/iru/iru_align.c"
   "${REPO_ROOT}/src/wind.c"
   "${REPO_ROOT}/visualizer/wasm/wasm_shim.c"
   "${REPO_ROOT}/visualizer/wasm/sim_engine.c"

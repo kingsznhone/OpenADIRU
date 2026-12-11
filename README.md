@@ -29,7 +29,7 @@ Designed as clean, hardware-agnostic C23 modules, OpenADIRU integrates seamlessl
 
 > Launch the static site directly on GitHub Pages: **[https://kingsznhone.github.io/OpenADIRU/](https://kingsznhone.github.io/OpenADIRU/)**
 
-The `visualizer/` app compiles the actual C23 OpenADIRU library and a 50 Hz multi-aircraft physics simulator to a standalone ~50 KB `.wasm` module using bare `clang --target=wasm32 -std=c23` (zero Emscripten required):
+The `visualizer/` app compiles the actual C23 OpenADIRU library and a 50 Hz multi-aircraft physics simulator to a standalone ~66 KB `.wasm` module using bare `clang --target=wasm32 -std=c23` (zero Emscripten required):
 
 - **5 Flight Envelopes & Bespoke 3D Silhouettes**:
   - **C172** (Local airfield training, ~4,000 ft, 113 kt, MEMS IMU)
@@ -47,18 +47,20 @@ The `visualizer/` app compiles the actual C23 OpenADIRU library and a 50 Hz mult
 ## Core Library Features
 
 ### Air Data Reference ([`adc.h`](include/openadiru/adc.h))
-- [x] ISA Pressure & QNH Barometric Altitude (C⁰ continuous across the 11 km tropopause)
+- [x] Full multi-layer **USSA 1976 / ICAO Doc 7488** ISA atmosphere (`0–84.852 km`, exact C⁰ continuity across all layer boundaries, forward `get_isa_atmosphere()` & inverse `get_pressure_altitude()`)
 - [x] Local Speed of Sound & Static Air Temperature (configurable TAT probe recovery factor, supersonic ceiling up to `850 K`)
-- [x] Subsonic Saint-Venant & Supersonic **Rayleigh Normal-Shock Pitot Solver** (verified up to Mach 3.2+ / FL800)
+- [x] Subsonic Saint-Venant & bracketed Newton-Raphson **Rayleigh Normal-Shock Pitot Solver** (exact analytical derivative, verified Mach `1–10` & FL800)
 - [x] Calibrated Airspeed (CAS), Equivalent Airspeed (EAS), True Airspeed (TAS)
+- [x] **Static Source Error Correction (SSEC)** via optional `ADC_SsecFn` callback & built-in 2D bilinear `Mach × AOA` lookup table (`adc_ssec_lut_eval`), with automatic graceful fallback on pitot fault
 - [x] Stateful ADR context (`ADC_Context`): asynchronous multi-rate probe updates, variable-`dt` LPF, barometric VSI (immune to QNH knob changes), CAS trend rate, pitot blockage & probe staleness fault isolation
 
 ### Inertial Reference Unit ([`iru.h`](include/openadiru/iru.h))
-- [x] Strapdown INS mechanization on WGS-84 (Earth rotation rate, transport rate, Coriolis, Somigliana normal gravity)
-- [x] Scalar-first Hamilton quaternion attitude kinematics (FRD body → NED navigation)
-- [x] Full **15-state Error-State Kalman Filter (ESKF)** (`δp, δv, δψ, δb_a, δb_g`) with Schuler coupling, Joseph-form sequential updates, innovation gating, and **adaptive covariance re-acquisition** against filter lockout
+- [x] **Singularity-free Wander-Azimuth** strapdown INS mechanization on WGS-84 (`q_we`, `q_bw`, `vel_w`, Earth rotation, ellipsoidal transport rate, Coriolis, Somigliana normal gravity) supporting direct North/South Pole overflight with `wander_angle_deg` and continuous `grid_heading_deg`
+- [x] Strictly orthogonal $SO(3)$ Hamilton quaternion kinematics with **Savage two-sample coning, rotational, and sculling** compensation
+- [x] Full **15-state Wander-Azimuth Error-State Kalman Filter (ESKF)** (`δp, δv, δψ, δb_a, δb_g`) with zero polar `tan(lat)` singularity, Schuler coupling, Joseph-form scalar/row updates, **IMU–GNSS lever-arm compensation** (`gnss_lever_arm_b` with attitude-coupled Jacobians), innovation gating, and **kinematically self-consistent Tier-1 re-acquisition** preserving converged IMU biases
+- [x] **Two-stage static self-alignment** (`iru_align_init`, `iru_align_feed_imu`, `iru_align_feed_mag`, `iru_align_get_status`): analytic gravity leveling + Earth-rate gyrocompassing (RLG/FOG) or WMM magnetometer aiding (MEMS), latitude cross-check (`CHECK IRS POS`), tarmac motion restart & high-latitude guards, and ZUPT ESKF fine alignment
 - [x] Generic push API supporting instantaneous rate (`RATE`) and pre-integrated delta (`DELTA`) IMUs, flexible GNSS `valid_flags` (position / altitude / 3D NED velocity / GS + track), flux-valve magnetic heading & barometric vertical damping, and automatic `DEAD_RECKONING` fallback
-- [x] Built-in sensor noise presets (`iru_config_default_rlg`, `iru_config_default_mems`) and multi-instance support (ADIRU 1/2/3 redundancy)
+- [x] Built-in sensor noise presets (`iru_config_default_rlg`, `iru_config_default_mems`) and zero-global-state multi-instance support (upper-layer callers can instantiate independent ADIRU 1/2/3 channels for external voting/FDIR)
 
 ### World Magnetic Model ([`wmm.h`](include/openadiru/wmm.h))
 - [x] Degree-12 spherical harmonic **NOAA WMM-2025** (2025.0–2030.0) with altitude & secular variation support
@@ -71,10 +73,11 @@ The `visualizer/` app compiles the actual C23 OpenADIRU library and a 50 Hz mult
 - [x] Vincenty ellipsoid direct & inverse geodesic solver ([`vincenty.h`](include/openadiru/vincenty.h))
 - [x] Aviation unit conversions ([`converter.h`](include/openadiru/converter.h))
 
-### Future Roadmap
-- [ ] Static gyrocompassing alignment (`iru_align_feed_imu`)
-- [ ] Triple-modular redundancy (TMR) ADIRU 1/2/3 voting layer
-- [ ] Polar wander-azimuth / grid heading mode
+### Architecture Scope & Completed Milestones
+- [x] Full USSA 1976 / ICAO Doc 7488 multi-layer ISA atmosphere & Static Source Error Correction (SSEC)
+- [x] Polar wander-azimuth mechanization & continuous grid heading mode
+- [x] Two-stage static gyrocompassing & ZUPT self-alignment (`iru_align_feed_imu`)
+- **Single-Channel Core Boundary**: Like a real aircraft ADIRU, `libopenadiru` intentionally focuses on self-contained single-channel physics and estimation; multi-channel TMR voting and cross-bus FDIR belong to upper-layer flight control / display integrators instantiating multiple independent `ADC_Context` / `IRU_Context` channels.
 
 ---
 
@@ -98,7 +101,7 @@ OpenADIRU/
 │   └── converter.h          # Aviation unit conversions
 ├── src/
 │   ├── adc/                 # adc_math.c, adc.c
-│   ├── iru/                 # iru.c, iru_mech.c, iru_eskf.c, iru_internal.h
+│   ├── iru/                 # iru.c, iru_mech.c, iru_eskf.c, iru_align.c, iru_internal.h
 │   ├── wmm/                 # wmm.c, wmm2025_data.h
 │   └── geo.c, wind.c, vincenty.c, converter.c
 ├── examples/demo.c          # End-to-end ADR + IRU + Wind CLI demo
@@ -195,6 +198,7 @@ See [`examples/demo.c`](examples/demo.c) for a complete runnable example.
 
 All physical equations and estimation models in OpenADIRU are derived from open literature and public government standards:
 
+- **Savage, P. G. (1998)** — *Strapdown Inertial Navigation Integration Algorithm Design* (Coning, Sculling & Wander-Azimuth mechanization)
 - **Groves, P. D.** — *Principles of GNSS, Inertial, and Multisensor Integrated Navigation Systems*
 - **Solà, J.** — *Quaternion kinematics for the error-state Kalman filter* (`arXiv:1711.02508`)
 - **NASA RP-1046** — *Measurement of Aircraft Speed and Altitude* (Saint-Venant & Rayleigh supersonic pitot equations)
